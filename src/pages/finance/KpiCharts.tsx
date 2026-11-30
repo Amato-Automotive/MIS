@@ -32,11 +32,11 @@ export default function KpiCharts({ c, view, bucket }: { c: ConsolidatedCompany;
     return [
       { key: "sales", title: "Net Sales", color: SERIES_COLORS[0], fmt: fmtMoney, data: series(c.pl.sales, "flow") },
       { key: "pbitda", title: "PBITDA", color: SERIES_COLORS[3], fmt: fmtMoney, data: series(c.pl.pbitda, "flow") },
+      { key: "nwc", title: "Net Working Capital", color: SERIES_COLORS[5], fmt: fmtMoney, data: series(nwcSeries(c.wc), "stock") },
       { key: "pat", title: "PAT", color: SERIES_COLORS[1], fmt: fmtMoney, data: series(c.pl.pat, "flow") },
       { key: "margin", title: "PAT Margin", color: SERIES_COLORS[6], fmt: pct,
         data: labels.map((label) => { const m = netPatMargin(sm.get(label) ?? null, pm.get(label) ?? null); return { label, value: m == null ? null : m * 100 }; }) },
       { key: "cash", title: "Cash & Bank", color: SERIES_COLORS[2], fmt: fmtMoney, data: series(c.wc?.cash, "stock") },
-      { key: "nwc", title: "Net Working Capital", color: SERIES_COLORS[5], fmt: fmtMoney, data: series(nwcSeries(c.wc), "stock") },
     ];
   }, [c, view, bucket]);
 
@@ -53,7 +53,7 @@ export default function KpiCharts({ c, view, bucket }: { c: ConsolidatedCompany;
           ))}
         </div>
       </div>
-      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
         {kpis.map((k) => <KpiChart key={k.key} k={k} mode={mode} bucket={bucket} />)}
       </div>
     </div>

@@ -95,9 +95,6 @@ export default function OverviewSection({ companies, view, bucket, prevBucket, g
       sales: at(c.pl.sales, bucket), gross: at(c.pl.gross, bucket), pbitda: at(c.pl.pbitda, bucket), pat: at(c.pl.pat, bucket),
       pSales: at(c.pl.sales, prevBucket), pGross: at(c.pl.gross, prevBucket), pPbitda: at(c.pl.pbitda, prevBucket), pPat: at(c.pl.pat, prevBucket),
       cash: at(c.wc.cash, bucket, "stock"), inventory: at(c.wc.inventory, bucket, "stock"), debtors: at(c.wc.debtors, bucket, "stock"),
-      advDeb: at(c.wc.advance_from_debtors, bucket, "stock"), otherCa: at(c.wc.other_current_assets, bucket, "stock"),
-      advVen: at(c.wc.advance_to_vendors, bucket, "stock"), gst: at(c.wc.gst_payables, bucket, "stock"),
-      salary: at(c.wc.salary_wages_payables, bucket, "stock"), otherCl: at(c.wc.other_current_liabilities, bucket, "stock"),
       cashCredit: at(c.wc.cash_credit_used, bucket, "stock"),
       ca: at(c.wc.current_assets, bucket, "stock"), creditors: at(c.wc.creditors, bucket, "stock"), cl: at(c.wc.current_liabilities, bucket, "stock"),
       nwc: at(nwcSeries(c.wc), bucket, "stock"), pNwc: at(nwcSeries(c.wc), prevBucket, "stock"),
@@ -192,23 +189,11 @@ export default function OverviewSection({ companies, view, bucket, prevBucket, g
   const wcSum = (pick: (r: (typeof rows)[number]) => number | null) => sumColumn(scopeRows.map(pick)).value;
   const wcCash = wcSum((r) => r.cash), wcInv = wcSum((r) => r.inventory), wcDeb = wcSum((r) => r.debtors);
   const wcCa = wcSum((r) => r.ca), wcCred = wcSum((r) => r.creditors), wcCl = wcSum((r) => r.cl);
-  const wcAdvDeb = wcSum((r) => r.advDeb), wcOtherCa = wcSum((r) => r.otherCa), wcAdvVen = wcSum((r) => r.advVen);
-  const wcGst = wcSum((r) => r.gst), wcSalary = wcSum((r) => r.salary), wcOtherCl = wcSum((r) => r.otherCl), wcCashCredit = wcSum((r) => r.cashCredit);
-  // Every line of the sheet's §5, so the bars add up to Current assets and Current liabilities. A negative one is an advance or overdraft.
+  const wcCashCredit = wcSum((r) => r.cashCredit);
+  // The three figures the card shows: what is owned, what is owed, and the bank limit drawn.
   const wcBars = [
-    { name: "Cash & bank", value: wcCash, fill: SERIES_COLORS[2] },
-    { name: "Inventory", value: wcInv, fill: SERIES_COLORS[3] },
-    { name: "Debtors", value: wcDeb, fill: SERIES_COLORS[0] },
-    { name: "Advance from debtors", value: wcAdvDeb, fill: "#6BA2E0" },
-    { name: "Other current assets", value: wcOtherCa, fill: "#9DC1EE" },
     { name: "Current assets", value: wcCa, fill: "#1F4E8C" },
-    { name: "Creditors", value: wcCred, fill: SERIES_COLORS[7] },
-    { name: "Advance to vendors", value: wcAdvVen, fill: "#F08A89" },
-    { name: "GST payables", value: wcGst, fill: "#E86B6A" },
-    { name: "Salary & wages payables", value: wcSalary, fill: "#D95756" },
-    { name: "Other current liabilities", value: wcOtherCl, fill: "#C23F3E" },
     { name: "Current liabilities", value: wcCl, fill: "#8C2A2A" },
-    { name: "Net working capital", value: nwc.value, fill: SERIES_COLORS[6] },
     { name: "Cash credit used", value: wcCashCredit, fill: "#8B8F97" },
   ].filter((d): d is { name: string; value: number; fill: string } => d.value != null);
   const wcPie = (() => {
@@ -408,7 +393,7 @@ export default function OverviewSection({ companies, view, bucket, prevBucket, g
         </Card>
 
         <Card title="Net working capital" right={<ChartToggle value={nwcView} onChange={setNwcView} />}
-          note={nwcView === "bars" ? `What ${scopeName} owns and owes at the close of ${bucket || "the period"}, and the difference.` : `What ${scopeName}'s current assets are made of at the close of ${bucket || "the period"}.`}>
+          note={nwcView === "bars" ? `${scopeName}'s current assets against its current liabilities at the close of ${bucket || "the period"}, and the bank limit drawn (cash credit).` : `What ${scopeName}'s current assets are made of at the close of ${bucket || "the period"}.`}>
           {nwcView === "bars" ? (
             wcBars.length === 0 ? <EmptyState>No working-capital figures for this period.</EmptyState> : <MiniBars data={wcBars} />
           ) : (

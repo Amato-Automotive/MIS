@@ -18,6 +18,7 @@ import { sumColumn, sumTogether, totalMargin } from "./totals";
 import { SERIES_COLORS } from "./TrendChart";
 import { slugOf } from "../budgetMath";
 import Sparkline from "../shared/Sparkline";
+import { nwcSeries } from "../nwc";
 import { labelsFor, labelsUpTo, sumByLabel, toMap } from "./trends";
 import { SUCCESS_COLOR, DANGER_COLOR, NEUTRAL_COLOR } from "../format";
 
@@ -87,51 +88,57 @@ export default function OverviewSection({ companies, view, bucket, prevBucket, g
       c,
       sales: at(c.pl.sales, bucket), gross: at(c.pl.gross, bucket), pbitda: at(c.pl.pbitda, bucket), pat: at(c.pl.pat, bucket),
       pSales: at(c.pl.sales, prevBucket), pGross: at(c.pl.gross, prevBucket), pPbitda: at(c.pl.pbitda, prevBucket), pPat: at(c.pl.pat, prevBucket),
-      nwc: at(c.wc.nwc, bucket, "stock"), pNwc: at(c.wc.nwc, prevBucket, "stock"),
+      nwc: at(nwcSeries(c.wc), bucket, "stock"), pNwc: at(nwcSeries(c.wc), prevBucket, "stock"),
     };
   }), [eligible, view, bucket, prevBucket]);
 
-  const sales = sumColumn(rows.map((r) => r.sales));
-  const gross = sumColumn(rows.map((r) => r.gross));
-  const pbitda = sumColumn(rows.map((r) => r.pbitda));
-  const pat = sumColumn(rows.map((r) => r.pat));
-  const nwc = sumColumn(rows.map((r) => r.nwc));
-  const margin = totalMargin(rows.map((r) => ({ sales: r.sales, pat: r.pat })));
+  // One company picker drives the tiles, the Sales-to-PAT panel and the budget panel.
+  const picked = companyId ? rows.find((r) => r.c.id === companyId) ?? null : null;
+  const scopeRows = picked ? [picked] : rows;
+  const scopeName = picked ? picked.c.label : groupName;
+  const scoped = useMemo(() => (picked ? [picked.c] : eligible), [picked, eligible]);
+
+  const sales = sumColumn(scopeRows.map((r) => r.sales));
+  const gross = sumColumn(scopeRows.map((r) => r.gross));
+  const pbitda = sumColumn(scopeRows.map((r) => r.pbitda));
+  const pat = sumColumn(scopeRows.map((r) => r.pat));
+  const nwc = sumColumn(scopeRows.map((r) => r.nwc));
+  const margin = totalMargin(scopeRows.map((r) => ({ sales: r.sales, pat: r.pat })));
   const band = classifyMargin(margin);
 
   // Margin change in percentage points, over the companies that report both figures in both periods.
   const prevMargin = (() => {
-    const t = sumTogether(rows.map((r) => [r.pSales, r.pPat]));
+    const t = sumTogether(scopeRows.map((r) => [r.pSales, r.pPat]));
     return netPatMargin(t.values[0], t.values[1]);
   })();
   const marginPp = margin != null && prevMargin != null ? (margin - prevMargin) * 100 : null;
 
   const vs = prevBucket ? `vs ${prevBucket}` : null;
   const change = (cur: "sales" | "gross" | "pbitda" | "pat" | "nwc", prev: "pSales" | "pGross" | "pPbitda" | "pPat" | "pNwc") =>
-    pairedChange(rows.map((r) => ({ cur: r[cur], prev: r[prev] })));
+    pairedChange(scopeRows.map((r) => ({ cur: r[cur], prev: r[prev] })));
 
   // The last few periods of each group total, for the sparklines — up to the picked period only.
   const sparks = useMemo(() => {
-    const labels = labelsUpTo(labelsFor(eligible.map((c) => c.pl.sales), "flow", view), bucket);
+    const labels = labelsUpTo(labelsFor(scoped.map((c) => c.pl.sales), "flow", view), bucket);
     const line = (pick: (c: ConsolidatedCompany) => ConsolidatedCompany["pl"]["sales"]) => {
-      const pts = sumByLabel(labels, eligible.map((c) => toMap(pick(c), "flow", view)));
+      const pts = sumByLabel(labels, scoped.map((c) => toMap(pick(c), "flow", view)));
       return labels.map((l) => pts.get(l)?.value).filter((v): v is number => v != null).slice(-SPARK_POINTS);
     };
-    const salesMaps = eligible.map((c) => toMap(c.pl.sales, "flow", view));
-    const patMaps = eligible.map((c) => toMap(c.pl.pat, "flow", view));
+    const salesMaps = scoped.map((c) => toMap(c.pl.sales, "flow", view));
+    const patMaps = scoped.map((c) => toMap(c.pl.pat, "flow", view));
     const marginLine = labels.map((l) => {
-      const t = sumTogether(eligible.map((_, i) => [salesMaps[i].get(l), patMaps[i].get(l)]));
+      const t = sumTogether(scoped.map((_, i) => [salesMaps[i].get(l), patMaps[i].get(l)]));
       const m = netPatMargin(t.values[0], t.values[1]);
       return m == null ? null : m * 100;
     }).filter((v): v is number => v != null).slice(-SPARK_POINTS);
-    const nwcLabels = labelsUpTo(labelsFor(eligible.map((c) => c.wc.nwc), "stock", view), bucket);
-    const nwcPts = sumByLabel(nwcLabels, eligible.map((c) => toMap(c.wc.nwc, "stock", view)));
+    const nwcLabels = labelsUpTo(labelsFor(scoped.map((c) => nwcSeries(c.wc)), "stock", view), bucket);
+    const nwcPts = sumByLabel(nwcLabels, scoped.map((c) => toMap(nwcSeries(c.wc), "stock", view)));
     return {
       sales: line((c) => c.pl.sales), gross: line((c) => c.pl.gross), pbitda: line((c) => c.pl.pbitda), pat: line((c) => c.pl.pat),
       margin: marginLine,
       nwc: nwcLabels.map((l) => nwcPts.get(l)?.value).filter((v): v is number => v != null).slice(-SPARK_POINTS),
     };
-  }, [eligible, view, bucket]);
+  }, [scoped, view, bucket]);
 
   // Who is carrying the group: the biggest companies by Sales this period.
   const ranked = useMemo(() => rows
@@ -148,9 +155,6 @@ export default function OverviewSection({ companies, view, bucket, prevBucket, g
   }, [ranked]);
 
   // How profit builds down from Sales: each step's size and its share of Sales.
-  const picked = companyId ? rows.find((r) => r.c.id === companyId) ?? null : null;
-  const scopeRows = picked ? [picked] : rows;
-  const scopeName = picked ? picked.c.label : groupName;
   const fSales = sumColumn(scopeRows.map((r) => r.sales)).value;
   const funnel = [
     { label: "Net Sales", value: fSales, fill: SERIES_COLORS[0] },
@@ -244,7 +248,7 @@ export default function OverviewSection({ companies, view, bucket, prevBucket, g
     const d = p.active ? p.payload?.[0]?.payload : null;
     if (!d) return null;
     return (
-      <div className="bg-white border border-[#EAE3D6] rounded-xl shadow-lg px-3 py-2 text-[12px] max-w-[260px]">
+      <div className="bg-white border border-[#EAE3D6] rounded-xl shadow-lg px-3 py-2 text-[12px] w-max max-w-[240px] relative z-50">
         <div className="font-bold text-gray-800">{d.full}</div>
         <div className="tabular-nums text-gray-600">{formatINR(d.value)} · {salesTotal > 0 ? ((d.value / salesTotal) * 100).toFixed(1) : "—"}%</div>
       </div>
@@ -252,7 +256,7 @@ export default function OverviewSection({ companies, view, bucket, prevBucket, g
   };
   const picker = (
     <select value={picked ? companyId : ""} onChange={(e) => setCompanyId(e.target.value)} aria-label="Company"
-      className="no-print text-[11px] font-semibold text-gray-700 bg-white border border-[#EAE3D6] rounded-lg px-2 py-1 max-w-[11rem]">
+      className="no-print text-[11px] font-semibold text-gray-700 bg-white border border-[#EAE3D6] rounded-lg px-2 py-1.5 max-w-[16rem]">
       <option value="">All companies</option>
       {rows.map((r) => <option key={r.c.id} value={r.c.id}>{r.c.label}</option>)}
     </select>
@@ -262,6 +266,11 @@ export default function OverviewSection({ companies, view, bucket, prevBucket, g
 
   return (
     <div className="flex flex-col gap-4">
+      <div className="flex items-center gap-2 flex-wrap">
+        <span className="text-[11px] font-bold uppercase tracking-wider text-gray-500">Figures for</span>
+        {picker}
+        {picked && <span className="text-[11px] text-gray-500">The tiles, Sales to PAT and Budget show this company; Share of Sales and the breakdown stay group-wide.</span>}
+      </div>
       {/* Headline tiles */}
       <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3">
         <StatTile label="Net Sales" value={fmtMoney(sales.value)} exact={sales.value != null ? formatINR(sales.value) : undefined}
@@ -281,14 +290,14 @@ export default function OverviewSection({ companies, view, bucket, prevBucket, g
           delta={change("nwc", "pNwc")} vs={vs} accent={SERIES_COLORS[6]} spark={sparks.nwc} />
       </div>
       <p className="text-[11px] text-gray-500 -mt-1">
-        {groupName} totals for <b>{bucket || "the period"}</b> over the {sales.n} of {rows.length} companies that reported Sales; roll-ups are left out.
+        {scopeName}{picked ? "" : " totals"} for <b>{bucket || "the period"}</b>{picked ? "." : <> over the {sales.n} of {rows.length} companies that reported Sales; roll-ups are left out.</>}
         The small chip is the share of Sales. Each change compares the same companies in both periods; the line shows the last {SPARK_POINTS} periods.
         Net Working Capital is the position at the period's close.
       </p>
 
       {/* Profit build-down | share of sales | budget */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        <Card title="From Sales to PAT" right={picker} note={`Each step of ${scopeName}'s profit, and what share of Sales it keeps.`}>
+        <Card title="From Sales to PAT" note={`Each step of ${scopeName}'s profit, and what share of Sales it keeps.`}>
           <div className="flex flex-col gap-3 mt-2">
             {funnel.map((f) => {
               const pct = pctOf(f.value, fSales);
@@ -313,26 +322,27 @@ export default function OverviewSection({ companies, view, bucket, prevBucket, g
         <Card title="Share of Sales" note={`How ${bucket || "the period"}'s Sales splits across ${groupName} companies.`}>
           {share.length === 0 ? <EmptyState>No Sales reported for this period.</EmptyState> : (
             <div className="flex items-center gap-3">
-              <div className="relative shrink-0" style={{ width: 150, height: 150 }}>
+              <div className="relative shrink-0" style={{ width: 128, height: 128 }}>
                 <ResponsiveContainer width="100%" height="100%">
                   <PieChart>
-                    <Pie data={share} dataKey="value" nameKey="name" innerRadius={44} outerRadius={70} paddingAngle={2} stroke="none" isAnimationActive={false}>
+                    <Pie data={share} dataKey="value" nameKey="name" innerRadius={38} outerRadius={60} paddingAngle={2} stroke="none" isAnimationActive={false}>
                       {share.map((d, i) => <Cell key={i} fill={d.fill} />)}
                     </Pie>
-                    <Tooltip content={pieTip as never} />
+                    <Tooltip content={pieTip as never} wrapperStyle={{ zIndex: 50, outline: "none" }} allowEscapeViewBox={{ x: true, y: true }} />
                   </PieChart>
                 </ResponsiveContainer>
-                <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
+                <div className="absolute inset-0 z-0 flex flex-col items-center justify-center pointer-events-none">
                   <span className="text-[10px] uppercase tracking-wider text-gray-500 font-bold">Sales</span>
                   <span className="text-[13px] font-bold text-gray-800">{fmtMoney(sales.value)}</span>
                 </div>
               </div>
-              <ul className="flex-1 min-w-0 flex flex-col gap-1 max-h-[150px] overflow-y-auto pr-1">
+              <ul className="flex-1 min-w-0 flex flex-col gap-1 max-h-[128px] overflow-y-auto pr-1">
                 {ranked.map((r, i) => (
                   <li key={r.c.id} className="flex items-center gap-2 text-[11px]" title={r.c.label}>
                     <span className="w-2.5 h-2.5 rounded-sm shrink-0" style={{ background: i < 6 ? SERIES_COLORS[i] : "#B8B2A6" }} />
                     <span className="truncate text-gray-700">{shortName(r.c)}</span>
-                    <span className="ml-auto tabular-nums font-semibold text-gray-800">{salesTotal > 0 ? (((r.sales as number) / salesTotal) * 100).toFixed(1) : "—"}%</span>
+                    <span className="ml-auto tabular-nums text-gray-500" title={formatINR(r.sales as number)}>{fmtMoney(r.sales)}</span>
+                    <span className="w-12 text-right tabular-nums font-semibold text-gray-800">{salesTotal > 0 ? (((r.sales as number) / salesTotal) * 100).toFixed(1) : "—"}%</span>
                   </li>
                 ))}
               </ul>
@@ -340,7 +350,7 @@ export default function OverviewSection({ companies, view, bucket, prevBucket, g
           )}
         </Card>
 
-        <Card title="Budget achievement" right={picker}
+        <Card title="Budget achievement"
           note={picked ? `${picked.c.label}'s actual against plan for ${bucket || "the period"}.` : `Actual against plan for ${bucket || "the period"}, over the companies that have both.`}>
           <div className="flex flex-col gap-3 mt-2">
             {budget.map((b) => {

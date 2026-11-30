@@ -7,6 +7,7 @@ import { Bar, CartesianGrid, Cell, ComposedChart, Line, ResponsiveContainer, Too
 import type { TrendView } from "./aggregate";
 import { netPatMargin } from "./margin";
 import { fmtMoney, type ConsolidatedCompany } from "./all-companies/shared";
+import { nwcSeries } from "./nwc";
 import { SERIES_COLORS } from "./all-companies/TrendChart";
 import { labelsFor, labelsUpTo, toMap } from "./all-companies/trends";
 
@@ -35,7 +36,7 @@ export default function KpiCharts({ c, view, bucket }: { c: ConsolidatedCompany;
       { key: "margin", title: "PAT Margin", color: SERIES_COLORS[6], fmt: pct,
         data: labels.map((label) => { const m = netPatMargin(sm.get(label) ?? null, pm.get(label) ?? null); return { label, value: m == null ? null : m * 100 }; }) },
       { key: "cash", title: "Cash & Bank", color: SERIES_COLORS[2], fmt: fmtMoney, data: series(c.wc?.cash, "stock") },
-      { key: "nwc", title: "Net Working Capital", color: SERIES_COLORS[5], fmt: fmtMoney, data: series(c.wc?.nwc, "stock") },
+      { key: "nwc", title: "Net Working Capital", color: SERIES_COLORS[5], fmt: fmtMoney, data: series(nwcSeries(c.wc), "stock") },
     ];
   }, [c, view, bucket]);
 

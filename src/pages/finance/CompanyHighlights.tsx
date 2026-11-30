@@ -25,6 +25,7 @@ import { StatTile, pctOf } from "./all-companies/OverviewSection";
 import TrendChart, { SERIES_COLORS, type TrendLine } from "./all-companies/TrendChart";
 import { companyPoints, labelsFor, marginByLabel, toMap } from "./all-companies/trends";
 import KpiCharts from "./KpiCharts";
+import { nwcSeries } from "./nwc";
 import { INCOME_TAX_COLUMNS } from "./all-companies/IncomeTaxSection";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
@@ -67,7 +68,7 @@ export default function CompanyHighlights({ sheetSourceId, refreshNonce = 0 }: {
   }, [sheetSourceId, token, refreshNonce]);
 
   const bucketLabels = useMemo(
-    () => (company ? bucketLabelsOf([...company.pl.sales, ...(company.bs.sources ?? []), ...(company.wc?.nwc ?? [])], "flow", view) : []),
+    () => (company ? bucketLabelsOf([...company.pl.sales, ...(company.bs.sources ?? []), ...nwcSeries(company.wc)], "flow", view) : []),
     [company, view]);
   const eff = bucketLabels.includes(bucket) ? bucket : (bucketLabels[bucketLabels.length - 1] ?? "");
   const prev = bucketLabels[bucketLabels.indexOf(eff) - 1] ?? null;
@@ -79,7 +80,7 @@ export default function CompanyHighlights({ sheetSourceId, refreshNonce = 0 }: {
   return (
     <div className="flex flex-col gap-6">
       <DashboardControls view={view} onView={setView} labels={bucketLabels} bucket={eff} onBucket={setBucket} />
-      <Body c={company} view={view} bucket={eff} prev={prev} />
+      <Body key={company.id} c={company} view={view} bucket={eff} prev={prev} />
     </div>
   );
 }
@@ -95,8 +96,8 @@ function Body({ c, view, bucket, prev }: { c: ConsolidatedCompany; view: TrendVi
     const stock = (k: keyof ConsolidatedCompany["wc"], b: string | null) => at(c.wc?.[k], b, "stock");
     const one = (b: string | null) => ({
       sales: flow(c.pl.sales, b), gross: flow(c.pl.gross, b), pbitda: flow(c.pl.pbitda, b), pat: flow(c.pl.pat, b),
-      cash: stock("cash", b), inventory: stock("inventory", b), debtors: stock("debtors", b), ca: stock("current_assets", b),
-      creditors: stock("creditors", b), cl: stock("current_liabilities", b), nwc: stock("nwc", b),
+      cash: stock("cash", b), nwc: at(nwcSeries(c.wc), b, "stock"), inventory: stock("inventory", b), debtors: stock("debtors", b), ca: stock("current_assets", b),
+      creditors: stock("creditors", b), cl: stock("current_liabilities", b),
       sources: at(c.bs.sources, b, "stock"), application: at(c.bs.application, b, "stock"),
     });
     return { cur: one(bucket), old: one(prev) };
@@ -123,7 +124,7 @@ function Body({ c, view, bucket, prev }: { c: ConsolidatedCompany; view: TrendVi
     const sm = toMap(c.pl.sales, "flow", view); const pm = toMap(c.pl.pat, "flow", view);
     return {
       sales: last(c.pl.sales, "flow"), pbitda: last(c.pl.pbitda, "flow"), pat: last(c.pl.pat, "flow"),
-      cash: last(c.wc.cash, "stock"), nwc: last(c.wc.nwc, "stock"),
+      cash: last(c.wc.cash, "stock"), nwc: last(nwcSeries(c.wc), "stock"),
       margin: upTo.map((l) => { const m = netPatMargin(sm.get(l) ?? null, pm.get(l) ?? null); return m == null ? null : m * 100; })
         .filter((v): v is number => v != null).slice(-SPARK_POINTS),
     };

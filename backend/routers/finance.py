@@ -1062,6 +1062,21 @@ _CONSOLIDATED_WC_KEYS = {
     "creditors": "working_capital/current_liabilities/sundry_creditors",
     "current_liabilities": "working_capital/current_liabilities/total",
     "nwc": "working_capital/net_working_capital",
+    # The rest of §5, so every component is there and the table adds up to its Total.
+    "advance_from_debtors": "working_capital/current_assets/advance_from_debtors",
+    "other_current_assets": "working_capital/current_assets/other_current_assets",
+    "advance_to_vendors": "working_capital/current_liabilities/advance_to_vendors",
+    "gst_payables": "working_capital/current_liabilities/gst_payables",
+    "salary_wages_payables": "working_capital/current_liabilities/salary_wages_payables",
+    "other_current_liabilities": "working_capital/current_liabilities/other_current_liabilities",
+    "cash_credit_used": "working_capital/cash_credit_used",
+    # How old the inventory, debtors and creditors are (the sheet's Working Capital Aging block).
+    "inventory_lt90": "working_capital_aging/inventory/lt_90_days",
+    "inventory_gt90": "working_capital_aging/inventory/gt_90_days",
+    "debtors_lt90": "working_capital_aging/debtors/lt_90_days",
+    "debtors_gt90": "working_capital_aging/debtors/gt_90_days",
+    "creditors_lt90": "working_capital_aging/creditors/lt_90_days",
+    "creditors_gt90": "working_capital_aging/creditors/gt_90_days",
 }
 
 

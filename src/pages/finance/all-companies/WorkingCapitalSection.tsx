@@ -4,7 +4,7 @@
 // The table is the balance (₹, a stock: the period's closing month). The chart
 // is the cash conversion cycle (days), which compares companies of very
 // different size on equal terms — the reason it is the one chart here.
-import { useMemo } from "react";
+import { Fragment, useMemo, type ReactNode } from "react";
 import { Card, RAG, bucketEndDate, bucketLabelsOf, bucketValue, cashCycle, cccStatus } from "../dashboardKit";
 import type { TrendView } from "../aggregate";
 import {
@@ -13,9 +13,21 @@ import {
 } from "./shared";
 import { sumColumn } from "./totals";
 
-const ASSET_COLS: [WcKey, string][] = [["cash", "Cash & Bank"], ["inventory", "Inventory"], ["debtors", "Debtors"], ["current_assets", "Total"]];
-const LIAB_COLS: [WcKey, string][] = [["creditors", "Creditors"], ["current_liabilities", "Total"]];
-const WC_KEYS: WcKey[] = [...ASSET_COLS, ...LIAB_COLS].map(([k]) => k).concat("nwc");
+const ASSET_COLS: [WcKey, string][] = [
+  ["cash", "Cash & Bank"], ["inventory", "Inventory"], ["debtors", "Debtors"],
+  ["advance_from_debtors", "Advance from Debtors"], ["other_current_assets", "Other Current Assets"], ["current_assets", "Total"],
+];
+const LIAB_COLS: [WcKey, string][] = [
+  ["creditors", "Creditors"], ["advance_to_vendors", "Advance to Vendors"], ["gst_payables", "GST Payables"],
+  ["salary_wages_payables", "Salary & Wages Payables"], ["other_current_liabilities", "Other Current Liabilities"], ["current_liabilities", "Total"],
+];
+const POSITION_COLS: [WcKey, string][] = [["nwc", "Net Working Capital"], ["cash_credit_used", "Cash Credit Used"]];
+const AGING_PAIRS: [string, WcKey, WcKey][] = [
+  ["Inventory", "inventory_lt90", "inventory_gt90"],
+  ["Debtors", "debtors_lt90", "debtors_gt90"],
+  ["Creditors", "creditors_lt90", "creditors_gt90"],
+];
+const WC_KEYS: WcKey[] = [...ASSET_COLS, ...LIAB_COLS, ...POSITION_COLS, ...AGING_PAIRS.flatMap(([, a, b]) => [a, b])].map((c) => (Array.isArray(c) ? c[0] : c));
 
 const days = (v: number) => `${Math.round(v).toLocaleString("en-IN")} days`;
 
@@ -72,56 +84,66 @@ export default function WorkingCapitalSection({ companies, view, bucket, onJump 
 
   return (
     <div className="flex flex-col gap-4">
-      <TableCard footer={
-        <>{sharedAsAt ? `As at ${asAtText(sharedAsAt)}, ` : "At each company's last reported month in the period, "}from §5 Working
-          Capital. Net Working Capital = Current Assets − Current Liabilities; below zero, short-term creditors fund more than the
-          current assets cover.</>
-      }>
-        <thead>
-          <tr className="bg-[#FAF7F1]">
-            <th />
-            <th colSpan={ASSET_COLS.length} className="px-4 pt-3 text-[10px] font-bold uppercase tracking-wider text-gray-600 text-center border-b border-[#EAE3D6]">Current Assets</th>
-            <th colSpan={LIAB_COLS.length} className="px-4 pt-3 text-[10px] font-bold uppercase tracking-wider text-gray-600 text-center border-b border-[#EAE3D6]">Current Liabilities</th>
-            <th colSpan={sharedAsAt ? 1 : 2} />
-          </tr>
-          <tr className="border-b border-[#EAE3D6] bg-[#FAF7F1]">
-            <Th align="left">Company</Th>
-            {ASSET_COLS.map(([k, l]) => <Th key={k}>{l}</Th>)}
-            {LIAB_COLS.map(([k, l]) => <Th key={k}>{l}</Th>)}
-            <Th>Net Working Capital</Th>
-            {!sharedAsAt && <Th align="left">As at</Th>}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((r, i) => (
-            <tr key={r.id} className={rowBg(i)}>
-              <CompanyTd label={r.label} rollup={r.rollup} />
-              {ASSET_COLS.map(([k]) => <MoneyTd key={k} value={r.values[k]} />)}
-              {LIAB_COLS.map(([k]) => <MoneyTd key={k} value={r.values[k]} />)}
-              <MoneyTd value={r.values.nwc} />
-              {!sharedAsAt && (
-                <td className="px-4 py-3 text-left text-[12px] font-medium text-gray-500 whitespace-nowrap">{asAtText(r.asAt)}</td>
-              )}
-            </tr>
-          ))}
-        </tbody>
-        {totalled.length > 0 && (
-          <tfoot>
-            <tr className={TOTAL_ROW}>
-              <TotalLabelTd count={totalled.length} excluded={rows.filter((r) => r.rollup).length} />
-              {ASSET_COLS.map(([k]) => <TotalMoneyTd key={k} {...colTotal(k)} of={totalled.length} />)}
-              {LIAB_COLS.map(([k]) => <TotalMoneyTd key={k} {...colTotal(k)} of={totalled.length} />)}
-              <TotalMoneyTd {...colTotal("nwc")} of={totalled.length} />
-              {!sharedAsAt && <td />}
-            </tr>
-          </tfoot>
-        )}
-      </TableCard>
+      {/* Every line of the sheet's §5, in the sheet's own order, so each group adds up to its Total. */}
+      <WcTable title="Current assets" groups={[{ title: "Current Assets", cols: ASSET_COLS }]} rows={rows} totalled={totalled}
+        sharedAsAt={sharedAsAt} colTotal={colTotal}
+        footer="Cash & Bank, Inventory, Debtors, Advance from Debtors and Other Current Assets add up to the Total. A negative figure is how the sheet records an overdraft or an advance taken." />
+      <WcTable title="Current liabilities and net working capital"
+        groups={[{ title: "Current Liabilities", cols: LIAB_COLS }, { title: "Position", cols: POSITION_COLS }]}
+        rows={rows} totalled={totalled} sharedAsAt={sharedAsAt} colTotal={colTotal}
+        footer={<>Creditors, Advance to Vendors (negative — paid ahead of the bill), GST and Salary payables and Other Current Liabilities add up to the
+          Total. Net Working Capital = Current Assets − Current Liabilities. Cash Credit Used is the bank limit drawn, shown alongside — it is not added in.</>} />
       {totalled.length > 0 && skipped > 0 && (
         <p className="text-[11px] text-gray-500 -mt-2 px-1">
-          The Total leaves out {skipped} {skipped === 1 ? "company" : "companies"} that did not report Current Assets, Current
-          Liabilities and Net Working Capital for {bucket}, so it satisfies Net Working Capital = Current Assets − Current Liabilities.
+          The Totals leave out {skipped} {skipped === 1 ? "company" : "companies"} that did not report Current Assets, Current
+          Liabilities and Net Working Capital for {bucket}, so they satisfy Net Working Capital = Current Assets − Current Liabilities.
         </p>
+      )}
+
+      {rows.some((r) => AGING_PAIRS.some(([, lt, gt]) => r.values[lt] != null || r.values[gt] != null)) && (
+        <TableCard footer="From the sheet's Working Capital Aging block: how much of each balance is younger or older than 90 days. The % is the share over 90 days — stock or receivables that old, or bills that long unpaid, deserve a look.">
+          <thead>
+            <tr className="bg-[#FAF7F1]">
+              <th />
+              {AGING_PAIRS.map(([title]) => (
+                <th key={title} colSpan={2} className="px-4 pt-3 text-[10px] font-bold uppercase tracking-wider text-gray-600 text-center border-b border-[#EAE3D6]">{title}</th>
+              ))}
+            </tr>
+            <tr className="border-b border-[#EAE3D6] bg-[#FAF7F1]">
+              <Th align="left">Company</Th>
+              {AGING_PAIRS.map(([title]) => (<Fragment key={title}><Th>&lt; 90 days</Th><Th>&gt; 90 days</Th></Fragment>))}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r, i) => (
+              <tr key={r.id} className={rowBg(i)}>
+                <CompanyTd label={r.label} rollup={r.rollup} />
+                {AGING_PAIRS.map(([title, lt, gt]) => (
+                  <Fragment key={title}>
+                    <MoneyTd value={r.values[lt]} />
+                    <MoneyTd value={r.values[gt]} sub={overShare(r.values[lt], r.values[gt])} />
+                  </Fragment>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+          {totalled.length > 0 && (
+            <tfoot>
+              <tr className={TOTAL_ROW}>
+                <TotalLabelTd count={totalled.length} excluded={rows.filter((r) => r.rollup).length} />
+                {AGING_PAIRS.map(([title, lt, gt]) => {
+                  const a = colTotal(lt), b = colTotal(gt);
+                  return (
+                    <Fragment key={title}>
+                      <TotalMoneyTd {...a} of={totalled.length} />
+                      <TotalMoneyTd {...b} of={totalled.length} sub={overShare(a.value, b.value)} />
+                    </Fragment>
+                  );
+                })}
+              </tr>
+            </tfoot>
+          )}
+        </TableCard>
       )}
 
       <Card title="Cash conversion cycle by company"
@@ -168,5 +190,61 @@ export default function WorkingCapitalSection({ companies, view, bucket, onJump 
         </p>
       </Card>
     </div>
+  );
+}
+
+type WcRow = { id: string; label: string; rollup: boolean; values: Record<WcKey, number | null>; asAt: string | null };
+
+/** The share of a balance that is over 90 days old, as "12.3% over 90". */
+function overShare(lt: number | null, gt: number | null): string | null {
+  if (lt == null || gt == null || lt + gt <= 0) return null;
+  const p = (gt / (lt + gt)) * 100;
+  return `${Math.abs(p) < 0.05 ? "0.0" : p.toFixed(1)}% over 90`;
+}
+
+/** One block of §5 as a table: company rows, then a Total over the companies that reported all of CA, CL and NWC. */
+function WcTable({ title, groups, rows, totalled, sharedAsAt, colTotal, footer }: {
+  title: string;
+  groups: { title: string; cols: [WcKey, string][] }[];
+  rows: WcRow[]; totalled: WcRow[]; sharedAsAt: string | null;
+  colTotal: (k: WcKey) => { value: number | null; n: number };
+  footer: ReactNode;
+}) {
+  const all = groups.flatMap((g) => g.cols);
+  return (
+    <TableCard footer={<>{sharedAsAt ? `As at ${asAtText(sharedAsAt)}. ` : "At each company's last reported month in the period. "}{footer}</>}>
+      <thead>
+        <tr className="bg-[#FAF7F1]">
+          <th className="px-4 pt-3 text-left text-[11px] font-bold text-gray-700 whitespace-nowrap">{title}</th>
+          {groups.map((g) => (
+            <th key={g.title} colSpan={g.cols.length} className="px-4 pt-3 text-[10px] font-bold uppercase tracking-wider text-gray-600 text-center border-b border-[#EAE3D6]">{g.title}</th>
+          ))}
+          {!sharedAsAt && <th />}
+        </tr>
+        <tr className="border-b border-[#EAE3D6] bg-[#FAF7F1]">
+          <Th align="left">Company</Th>
+          {all.map(([k, l]) => <Th key={k}>{l}</Th>)}
+          {!sharedAsAt && <Th align="left">As at</Th>}
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((r, i) => (
+          <tr key={r.id} className={rowBg(i)}>
+            <CompanyTd label={r.label} rollup={r.rollup} />
+            {all.map(([k]) => <MoneyTd key={k} value={r.values[k]} />)}
+            {!sharedAsAt && <td className="px-4 py-3 text-left text-[12px] font-medium text-gray-500 whitespace-nowrap">{asAtText(r.asAt)}</td>}
+          </tr>
+        ))}
+      </tbody>
+      {totalled.length > 0 && (
+        <tfoot>
+          <tr className={TOTAL_ROW}>
+            <TotalLabelTd count={totalled.length} excluded={rows.filter((r) => r.rollup).length} />
+            {all.map(([k]) => <TotalMoneyTd key={k} {...colTotal(k)} of={totalled.length} />)}
+            {!sharedAsAt && <td />}
+          </tr>
+        </tfoot>
+      )}
+    </TableCard>
   );
 }

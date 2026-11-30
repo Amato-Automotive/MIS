@@ -96,7 +96,10 @@ function Body({ c, view, bucket, prev }: { c: ConsolidatedCompany; view: TrendVi
     const stock = (k: keyof ConsolidatedCompany["wc"], b: string | null) => at(c.wc?.[k], b, "stock");
     const one = (b: string | null) => ({
       sales: flow(c.pl.sales, b), gross: flow(c.pl.gross, b), pbitda: flow(c.pl.pbitda, b), pat: flow(c.pl.pat, b),
-      cash: stock("cash", b), nwc: at(nwcSeries(c.wc), b, "stock"), inventory: stock("inventory", b), debtors: stock("debtors", b), ca: stock("current_assets", b),
+      cash: stock("cash", b), nwc: at(nwcSeries(c.wc), b, "stock"),
+      advDeb: stock("advance_from_debtors", b), otherCa: stock("other_current_assets", b), advVen: stock("advance_to_vendors", b),
+      gst: stock("gst_payables", b), salary: stock("salary_wages_payables", b), otherCl: stock("other_current_liabilities", b), cashCredit: stock("cash_credit_used", b),
+      inventory: stock("inventory", b), debtors: stock("debtors", b), ca: stock("current_assets", b),
       creditors: stock("creditors", b), cl: stock("current_liabilities", b),
       sources: at(c.bs.sources, b, "stock"), application: at(c.bs.application, b, "stock"),
     });
@@ -236,15 +239,24 @@ function Body({ c, view, bucket, prev }: { c: ConsolidatedCompany; view: TrendVi
     points: marginByLabel(labels, [{ sales: toMap(c.pl.sales, "flow", view), pat: toMap(c.pl.pat, "flow", view) }]),
   }], [c, labels, view]);
 
+  // Every line of the sheet's §5, so the assets add up to Current assets and the liabilities to Current liabilities.
   const wcRows = [
-    { label: "Cash & bank", cur: cur.cash, old: old.cash, note: "" },
-    { label: "Inventory", cur: cur.inventory, old: old.inventory, note: "" },
-    { label: "Debtors", cur: cur.debtors, old: old.debtors, note: "" },
-    { label: "Current assets", cur: cur.ca, old: old.ca, note: "" },
-    { label: "Creditors", cur: cur.creditors, old: old.creditors, note: "" },
-    { label: "Current liabilities", cur: cur.cl, old: old.cl, note: "" },
-    { label: "Net working capital", cur: cur.nwc, old: old.nwc, note: "" },
-  ];
+    { label: "Cash & bank", cur: cur.cash, old: old.cash, kind: "item" },
+    { label: "Inventory", cur: cur.inventory, old: old.inventory, kind: "item" },
+    { label: "Debtors", cur: cur.debtors, old: old.debtors, kind: "item" },
+    { label: "Advance from debtors", cur: cur.advDeb, old: old.advDeb, kind: "item" },
+    { label: "Other current assets", cur: cur.otherCa, old: old.otherCa, kind: "item" },
+    { label: "Current assets", cur: cur.ca, old: old.ca, kind: "total" },
+    { label: "Creditors", cur: cur.creditors, old: old.creditors, kind: "item" },
+    { label: "Advance to vendors", cur: cur.advVen, old: old.advVen, kind: "item" },
+    { label: "GST payables", cur: cur.gst, old: old.gst, kind: "item" },
+    { label: "Salary & wages payables", cur: cur.salary, old: old.salary, kind: "item" },
+    { label: "Other current liabilities", cur: cur.otherCl, old: old.otherCl, kind: "item" },
+    { label: "Current liabilities", cur: cur.cl, old: old.cl, kind: "total" },
+    { label: "Net working capital", cur: cur.nwc, old: old.nwc, kind: "total" },
+    { label: "Cash credit used", cur: cur.cashCredit, old: old.cashCredit, kind: "memo" },
+  ].filter((r) => r.cur != null || r.old != null);
+
   const funnel = [
     { label: "Net Sales", value: cur.sales, fill: SERIES_COLORS[0] },
     { label: "Gross Margin", value: cur.gross, fill: SERIES_COLORS[2] },
@@ -338,10 +350,10 @@ function Body({ c, view, bucket, prev }: { c: ConsolidatedCompany; view: TrendVi
             <tbody>
               {wcRows.map((r) => {
                 const d = changePct(r.cur, r.old);
-                const strong = r.label === "Net working capital" || r.label === "Current assets" || r.label === "Current liabilities";
+                const strong = r.kind === "total";
                 return (
                   <tr key={r.label} className="border-b border-[#F3EEE4] last:border-0">
-                    <td className={`py-1.5 ${strong ? "font-bold text-gray-800" : "text-gray-700"}`}>{r.label}</td>
+                    <td className={`py-1.5 ${strong ? "font-bold text-gray-800" : r.kind === "memo" ? "text-gray-500 italic" : "text-gray-700 pl-3"}`}>{r.label}</td>
                     <td className="py-1.5 text-right tabular-nums font-semibold text-gray-800" title={r.cur != null ? formatINR(r.cur) : undefined}>{fmtMoney(r.cur)}</td>
                     <td className="py-1.5 pl-2 text-right tabular-nums text-[11px] w-16" style={{ color: d == null ? "#9CA3AF" : d >= 0 ? SUCCESS_COLOR : DANGER_COLOR }}>
                       {d == null ? "—" : `${d >= 0 ? "+" : "−"}${Math.abs(d).toFixed(0)}%`}

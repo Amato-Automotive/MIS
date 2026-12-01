@@ -13,7 +13,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useAuth } from "@/context/AuthContext";
 import {
-  Card, DashboardControls, EmptyState, RAG, SectionHeading, bucketLabelsOf, bucketValue, cashCycle, cccStatus,
+  Card, DashboardControls, EmptyState, bucketEndDate, fmtAsAt, RAG, SectionHeading, bucketLabelsOf, bucketValue, cashCycle, cccStatus,
   formatRatio, ratioReading, ratioVerdict,
 } from "./dashboardKit";
 import type { TrendView } from "./aggregate";
@@ -115,6 +115,11 @@ function Body({ c, view, bucket, prev }: { c: ConsolidatedCompany; view: TrendVi
   const grossPct = pctOf(cur.gross, cur.sales);
   const pbitdaPct = pctOf(cur.pbitda, cur.sales);
   const currentRatio = cur.ca != null && cur.cl != null && cur.cl > 0 ? cur.ca / cur.cl : null;
+
+  // To date: what the company has sold and earned from the start of the window (the quarter in Monthly view, the financial year in Quarterly and Yearly) to the end of the picked period.
+  const accEnd = bucketEndDate(c.pl.sales, view, bucket);
+  const accSales = accumulated(c.pl.sales, accEnd, view);
+  const accPbitda = accumulated(c.pl.pbitda, accEnd, view);
 
   // Sparklines: the last few periods up to the picked one.
   const sparks = useMemo(() => {
@@ -273,20 +278,25 @@ function Body({ c, view, bucket, prev }: { c: ConsolidatedCompany; view: TrendVi
     <div className="flex flex-col gap-4">
       <SectionHeading accent={SOURCES_COLOR}>Highlights · {c.label} · {bucket}</SectionHeading>
 
-      <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3">
-        <StatTile label="Net Sales" value={fmtMoney(cur.sales)} exact={cur.sales != null ? formatINR(cur.sales) : undefined}
+      <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-7 gap-3">
+        <StatTile compact label="Net Sales" value={fmtMoney(cur.sales)} exact={cur.sales != null ? formatINR(cur.sales) : undefined}
           delta={changePct(cur.sales, old.sales)} vs={vs} accent={SERIES_COLORS[0]} spark={sparks.sales} />
-        <StatTile label="PBITDA" value={fmtMoney(cur.pbitda)} exact={cur.pbitda != null ? formatINR(cur.pbitda) : undefined}
+        <StatTile compact label="PBITDA" value={fmtMoney(cur.pbitda)} exact={cur.pbitda != null ? formatINR(cur.pbitda) : undefined}
           delta={changePct(cur.pbitda, old.pbitda)} vs={vs} accent={SERIES_COLORS[3]} spark={sparks.pbitda}
           badge={chip(pbitdaPct, `${SERIES_COLORS[3]}22`, "#8A5A00")} />
-        <StatTile label="PAT" value={fmtMoney(cur.pat)} exact={cur.pat != null ? formatINR(cur.pat) : undefined}
+        <StatTile compact label="PAT" value={fmtMoney(cur.pat)} exact={cur.pat != null ? formatINR(cur.pat) : undefined}
           delta={changePct(cur.pat, old.pat)} vs={vs} accent={SERIES_COLORS[1]} spark={sparks.pat} />
-        <StatTile label="PAT Margin" value={margin == null ? "—" : `${(margin * 100).toFixed(1)}%`}
+        <StatTile compact label="PAT Margin" value={margin == null ? "—" : `${(margin * 100).toFixed(1)}%`}
           delta={marginPp} deltaUnit="pts" vs={vs} accent={band?.bg ?? SERIES_COLORS[6]} spark={sparks.margin}
           badge={band ? { text: band.label, bg: band.bg, fg: band.fg } : null} />
-        <StatTile label="Cash & Bank" value={fmtMoney(cur.cash)} exact={cur.cash != null ? formatINR(cur.cash) : undefined}
-          delta={changePct(cur.cash, old.cash)} vs={vs} accent={SERIES_COLORS[2]} spark={sparks.cash} />
-        <StatTile label="Net Working Capital" value={fmtMoney(cur.nwc)} exact={cur.nwc != null ? formatINR(cur.nwc) : undefined}
+        <StatTile compact label="Net Sales" value={accSales ? fmtMoney(accSales.value) : "—"} exact={accSales ? formatINR(accSales.value) : undefined}
+          delta={accSales ? changePct(accSales.value, accSales.lastYear) : null} vs="vs same months last year" accent={SERIES_COLORS[0]}
+          spark={accSales?.running ?? []} foot={accFoot(accSales)} />
+        <StatTile compact label="PBITDA" value={accPbitda ? fmtMoney(accPbitda.value) : "—"} exact={accPbitda ? formatINR(accPbitda.value) : undefined}
+          delta={accPbitda ? changePct(accPbitda.value, accPbitda.lastYear) : null} vs="vs same months last year" accent={SERIES_COLORS[3]}
+          spark={accPbitda?.running ?? []} foot={accFoot(accPbitda)}
+          badge={chip(accSales && accPbitda ? pctOf(accPbitda.value, accSales.value) : null, `${SERIES_COLORS[3]}22`, "#8A5A00")} />
+        <StatTile compact label="Net Working Capital" value={fmtMoney(cur.nwc)} exact={cur.nwc != null ? formatINR(cur.nwc) : undefined}
           delta={changePct(cur.nwc, old.nwc)} vs={vs} accent={SERIES_COLORS[6]} spark={sparks.nwc}
           badge={currentRatio != null ? { text: `${currentRatio.toFixed(2)}× current`, bg: "#EEF1F5", fg: "#3B4654" } : null} />
       </div>
@@ -435,3 +445,45 @@ function NoteRow({ n }: { n: Note }) {
     </li>
   );
 }
+
+// ── Accumulated (financial year to date) ─────────────────────────────────────
+interface Accumulated { value: number; from: string; to: string; name: string; running: number[]; lastYear: number | null }
+
+/** Where the to-date window starts. Monthly: the start of the picked month's quarter. Quarterly and yearly:
+ *  1 April of its financial year. Indian financial year: Apr–Mar, quarters Apr–Jun, Jul–Sep, Oct–Dec, Jan–Mar. */
+function windowStart(end: string, view: TrendView): { from: string; name: string } {
+  const y = Number(end.slice(0, 4)), m = Number(end.slice(5, 7));
+  const fy = m >= 4 ? y : y - 1;
+  if (view === "monthly") {
+    const q = m >= 4 ? Math.floor((m - 4) / 3) + 1 : 4;
+    const startMonth = [4, 7, 10, 1][q - 1];
+    const startYear = q === 4 ? fy + 1 : fy;
+    return { from: `${startYear}-${String(startMonth).padStart(2, "0")}-01`, name: `Q${q} FY${String(fy + 1).slice(2)}` };
+  }
+  return { from: `${fy}-04-01`, name: `FY ${String(fy).slice(2)}-${String(fy + 1).slice(2)}` };
+}
+
+/** Sum of the monthly figures from the window's start up to `end` (the picked period's last month). */
+function accumulated(series: ConsolidatedCompany["pl"]["sales"], end: string | null, view: TrendView): Accumulated | null {
+  if (!end) return null;
+  const within = (to: string) => {
+    const { from, name } = windowStart(to, view);
+    return { name, pts: series.filter((p) => p.period_type === "monthly" && p.amount != null && p.period_end_date >= from && p.period_end_date <= to)
+      .sort((a, b) => a.period_end_date.localeCompare(b.period_end_date)) };
+  };
+  const { name, pts } = within(end);
+  if (pts.length === 0) return null;
+  let run = 0;
+  const running = pts.map((p) => (run += p.amount as number));
+  // The same stretch of the year before, to say whether the year is ahead or behind.
+  const prior = within(`${Number(end.slice(0, 4)) - 1}${end.slice(4)}`).pts;
+  return {
+    value: run, from: pts[0].period_end_date, to: pts[pts.length - 1].period_end_date, name, running,
+    lastYear: prior.length === pts.length ? prior.reduce((t, p) => t + (p.amount as number), 0) : null,
+  };
+}
+
+const accFoot = (a: Accumulated | null) => (a ? `${a.name} to date · as on ${fmtAsAt(a.to)}` : "No monthly figures this year");
+
+const monthYear = (iso: string, withYear: boolean) =>
+  new Date(iso + "T00:00:00Z").toLocaleDateString("en-GB", { month: "short", ...(withYear ? { year: "numeric" } : {}), timeZone: "UTC" });

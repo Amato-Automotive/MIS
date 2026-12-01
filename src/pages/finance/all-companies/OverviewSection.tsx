@@ -48,19 +48,23 @@ const MONTHS_SHOWN = 12;
 const PERIOD_SHADES = ["#9DC1EE", "#7FAEE6", "#5F99DE", "#3F86D6", "#2a78d6", "#1F63B5", "#1A5399", "#2E6FB8", "#6BA2E0", "#4A8FDA", "#8DB8EA", "#2468C0"];
 
 /** A headline tile: the figure, its change on the previous period, and a sparkline of the recent periods. */
-export function StatTile({ label, value, exact, delta, deltaUnit = "%", vs, accent, spark, badge }: {
+export function StatTile({ label, value, exact, delta, deltaUnit = "%", vs, accent, spark, badge, foot, compact = false }: {
   label: string; value: string; exact?: string; delta: number | null; deltaUnit?: "%" | "pts"; vs: string | null;
   accent: string; spark: number[]; badge?: { text: string; bg: string; fg: string } | null;
+  /** A line under the figure, e.g. what period an accumulated figure covers. */
+  foot?: string;
+  /** A narrower tile, for seven in a row. */
+  compact?: boolean;
 }) {
   const up = delta != null && delta >= 0;
   return (
-    <div className="relative bg-white border border-[#EAE3D6] rounded-2xl p-4 overflow-hidden">
+    <div className={`relative bg-white border border-[#EAE3D6] rounded-2xl overflow-hidden ${compact ? "p-3" : "p-4"}`}>
       <div className="absolute top-0 left-0 w-full h-[3px]" style={{ background: accent }} />
       <div className="text-[10px] font-bold uppercase tracking-wider text-gray-500">{label}</div>
       <div className="flex items-end justify-between gap-2 mt-1">
         <div className="min-w-0">
           <div className="flex items-baseline gap-2 flex-wrap">
-            <span className="text-2xl font-bold text-gray-800 tracking-tight" title={exact}>{value}</span>
+            <span className={`${compact ? "text-xl" : "text-2xl"} font-bold text-gray-800 tracking-tight`} title={exact}>{value}</span>
             {badge && <span className="text-[11px] font-bold px-1.5 py-0.5 rounded-md" style={{ background: badge.bg, color: badge.fg }}>{badge.text}</span>}
           </div>
           {delta != null ? (
@@ -68,9 +72,10 @@ export function StatTile({ label, value, exact, delta, deltaUnit = "%", vs, acce
               {up ? "▲" : "▼"} {Math.abs(delta).toFixed(1)}{deltaUnit === "pts" ? " pts" : "%"}
               {vs && <span className="text-gray-500 font-medium"> · {vs}</span>}
             </div>
-          ) : <div className="text-[11px] text-gray-400 mt-0.5">no earlier period to compare</div>}
+          ) : foot ? null : <div className="text-[11px] text-gray-400 mt-0.5">no earlier period to compare</div>}
+          {foot && <div className="text-[11px] text-gray-500 mt-0.5">{foot}</div>}
         </div>
-        <div className="shrink-0 pb-1"><Sparkline values={spark} width={64} height={26} color={accent} /></div>
+        <div className="shrink-0 pb-1"><Sparkline values={spark} width={compact ? 44 : 64} height={compact ? 22 : 26} color={accent} /></div>
       </div>
     </div>
   );

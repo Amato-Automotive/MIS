@@ -68,9 +68,9 @@ function KpiChart({ k, mode, bucket }: { k: Kpi; mode: Mode; bucket: string }) {
       {!has ? <div className="h-[170px] flex items-center justify-center text-[12px] text-gray-400">No figures</div> : (
         <div className="h-[170px]">
           <ResponsiveContainer width="100%" height="100%">
-            <ComposedChart data={k.data} margin={{ top: 6, right: 6, left: 0, bottom: 0 }}>
+            <ComposedChart data={k.data} margin={{ top: 6, right: 6, left: 0, bottom: 4 }}>
               <CartesianGrid stroke="#F0EBDD" vertical={false} />
-              <XAxis dataKey="label" tick={{ fontSize: 10, fill: "#6B7280" }} tickLine={false} axisLine={{ stroke: "#E5DECF" }} interval="preserveStartEnd" minTickGap={14} />
+              <XAxis dataKey="label" tick={periodTick(k.data.map((d) => d.label)) as never} tickLine={false} axisLine={{ stroke: "#E5DECF" }} interval={0} height={34} />
               <YAxis tick={{ fontSize: 10, fill: "#6B7280" }} tickLine={false} axisLine={false} width={48}
                 tickFormatter={(v: number) => k.fmt(v)} />
               <Tooltip formatter={(v: unknown) => (typeof v === "number" ? k.fmt(v) : "—")} labelStyle={{ fontWeight: 700 }}
@@ -90,4 +90,25 @@ function KpiChart({ k, mode, bucket }: { k: Kpi; mode: Mode; bucket: string }) {
       )}
     </div>
   );
+}
+
+/** Every period gets its name under it — none skipped. A month reads "Apr" with its year underneath only
+ *  where the year starts or changes; a quarter or financial year is short enough to show whole. */
+function periodTick(labels: string[]) {
+  const yearOf = (l: string) => /^[A-Z][a-z]{2} (\d{4})$/.exec(l)?.[1] ?? null;
+  return (p: { x?: number; y?: number; payload?: { value: string; index?: number } }) => {
+    const label = p.payload?.value ?? "";
+    const i = labels.indexOf(label);
+    const y = yearOf(label);
+    if (y == null) {
+      return <text x={p.x} y={(p.y ?? 0) + 12} textAnchor="middle" fontSize={9} fill="#6B7280">{label}</text>;
+    }
+    const showYear = i === 0 || yearOf(labels[i - 1]) !== y;
+    return (
+      <g transform={`translate(${p.x},${(p.y ?? 0) + 12})`}>
+        <text textAnchor="middle" fontSize={10} fill="#6B7280">{label.slice(0, 3)}</text>
+        {showYear && <text y={11} textAnchor="middle" fontSize={9} fontWeight={700} fill="#9CA3AF">{y}</text>}
+      </g>
+    );
+  };
 }

@@ -86,6 +86,8 @@ export default function OverviewSection({ companies, view, bucket, prevBucket, g
   const [funnelView, setFunnelView] = useState<ChartKind>("bars");
   const [shareView, setShareView] = useState<ChartKind>("bars");
   const [nwcView, setNwcView] = useState<ChartKind>("bars");
+  // With a company picked, Share of Sales is that company period by period, and has its own month / quarter / year switch.
+  const [shareGrain, setShareGrain] = useState<TrendView>("monthly");
 
   const rows = useMemo(() => eligible.map((c) => {
     const at = (s: ConsolidatedCompany["pl"]["sales"], b: string | null, kind: "flow" | "stock" = "flow") =>
@@ -209,15 +211,18 @@ export default function OverviewSection({ companies, view, bucket, prevBucket, g
   // With one company picked there is nothing to split it between, so the panel shows that company's Sales period by period.
   const periodSales = (() => {
     if (!picked) return [];
-    const m = toMap(picked.c.pl.sales, "flow", view);
-    const labels = labelsUpTo(labelsFor([picked.c.pl.sales], "flow", view), bucket).slice(-MONTHS_SHOWN);
+    const m = toMap(picked.c.pl.sales, "flow", shareGrain);
+    const labels = labelsUpTo(labelsFor([picked.c.pl.sales], "flow", shareGrain), bucket).slice(-MONTHS_SHOWN);
+    const last = labels[labels.length - 1];
+    // The last period shown is the one the page is on (or the latest before it), so that is the one highlighted.
     return labels.flatMap((l) => {
       const v = m.get(l);
-      return v == null ? [] : [{ key: l, name: l, full: l, value: v, fill: l === bucket ? SERIES_COLORS[1] : SERIES_COLORS[0] }];
+      return v == null ? [] : [{ key: l, name: l, full: l, value: v, fill: l === last ? SERIES_COLORS[1] : SERIES_COLORS[0] }];
     });
   })();
   const periodTotal = periodSales.reduce((t, d) => t + Math.max(0, d.value), 0);
-  const periodWord = view === "monthly" ? "month" : view === "quarterly" ? "quarter" : "year";
+  const periodWord = shareGrain === "monthly" ? "month" : shareGrain === "quarterly" ? "quarter" : "year";
+  const lastPeriod = periodSales.length ? periodSales[periodSales.length - 1].name : "";
 
 
   // Budget achievement for the period — over the companies that have BOTH a plan and an actual.
@@ -371,16 +376,16 @@ export default function OverviewSection({ companies, view, bucket, prevBucket, g
           )}
         </Card>
 
-        <Card title={picked ? `Share of Sales ${periodWord}wise` : "Share of Sales"} right={<ChartToggle value={shareView} onChange={setShareView} />}
-          note={picked ? `${picked.c.label}'s Sales for the last ${periodSales.length} ${periodWord}s up to ${bucket || "the period"}; ${bucket || "the picked period"} is highlighted.`
+        <Card title={picked ? `Share of Sales ${periodWord}wise` : "Share of Sales"} right={<div className="flex items-center gap-1.5 flex-wrap justify-end">{picked && <GrainToggle value={shareGrain} onChange={setShareGrain} />}<ChartToggle value={shareView} onChange={setShareView} /></div>}
+          note={picked ? `${picked.c.label}'s Sales for the last ${periodSales.length} ${periodWord}s up to ${bucket || "the period"}; ${lastPeriod} is highlighted.`
             : `How ${bucket || "the period"}'s Sales splits across ${groupName} companies.`}>
           {picked ? (
             periodSales.length === 0 ? <EmptyState>No Sales reported for this company.</EmptyState> : shareView === "bars" ? (
               <MiniBars data={periodSales} />
             ) : (
-              <MiniDonut data={periodSales.map((d, i) => ({ ...d, fill: d.name === bucket ? SERIES_COLORS[1] : PERIOD_SHADES[i % PERIOD_SHADES.length] }))}
+              <MiniDonut data={periodSales.map((d, i) => ({ ...d, fill: d.name === lastPeriod ? SERIES_COLORS[1] : PERIOD_SHADES[i % PERIOD_SHADES.length] }))}
                 centerLabel={`${periodSales.length} ${periodWord}s`} centerValue={fmtMoney(periodTotal)} total={periodTotal}
-                legend={[...periodSales].reverse().map((d, ri) => ({ ...d, fill: d.name === bucket ? SERIES_COLORS[1] : PERIOD_SHADES[(periodSales.length - 1 - ri) % PERIOD_SHADES.length] }))} />
+                legend={[...periodSales].reverse().map((d, ri) => ({ ...d, fill: d.name === lastPeriod ? SERIES_COLORS[1] : PERIOD_SHADES[(periodSales.length - 1 - ri) % PERIOD_SHADES.length] }))} />
             )
           ) : share.length === 0 ? <EmptyState>No Sales reported for this period.</EmptyState> : shareView === "bars" ? (
             <MiniBars data={shareBars} />
@@ -644,6 +649,20 @@ function MiniDonut({ data, centerLabel, centerValue, total, legend }: {
           </li>
         ))}
       </ul>
+    </div>
+  );
+}
+
+/** Month / Quarter / Year for one card, independent of the page's own View. */
+function GrainToggle({ value, onChange }: { value: TrendView; onChange: (v: TrendView) => void }) {
+  return (
+    <div className="no-print inline-flex bg-gray-100 rounded-lg p-0.5" role="group" aria-label="Period type">
+      {([["monthly", "Month"], ["quarterly", "Qtr"], ["yearly", "Year"]] as [TrendView, string][]).map(([k, l]) => (
+        <button key={k} type="button" onClick={() => onChange(k)} aria-pressed={value === k}
+          className={`text-[11px] font-semibold px-2 py-1 rounded-md transition-all ${value === k ? "bg-white text-gray-800 shadow-sm" : "text-gray-500"}`}>
+          {l}
+        </button>
+      ))}
     </div>
   );
 }

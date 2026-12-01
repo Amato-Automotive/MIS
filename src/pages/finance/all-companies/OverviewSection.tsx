@@ -190,14 +190,16 @@ export default function OverviewSection({ companies, view, bucket, prevBucket, g
   const wcCash = wcSum((r) => r.cash), wcInv = wcSum((r) => r.inventory), wcDeb = wcSum((r) => r.debtors);
   const wcCa = wcSum((r) => r.ca), wcCred = wcSum((r) => r.creditors), wcCl = wcSum((r) => r.cl);
   const wcCashCredit = wcSum((r) => r.cashCredit);
-  // The three figures the card shows: what is owned, what is owed, and the bank limit drawn.
+  // The figures the card shows: what is owned, what is owed, the difference, and the bank limit drawn.
+  // Net working capital is Current assets − Current liabilities.
+  const wcNet = wcCa != null && wcCl != null ? wcCa - wcCl : null;
   const wcBars = [
+    { name: "Net working capital", value: wcNet, fill: SERIES_COLORS[6] },
     { name: "Current assets", value: wcCa, fill: "#1F4E8C" },
     { name: "Current liabilities", value: wcCl, fill: "#8C2A2A" },
     { name: "Cash credit used", value: wcCashCredit, fill: "#8B8F97" },
   ].filter((d): d is { name: string; value: number; fill: string } => d.value != null);
-  // Net working capital is Current assets − Current liabilities, so the pie is those two and the centre is the difference.
-  const wcNet = wcCa != null && wcCl != null ? wcCa - wcCl : null;
+  // The pie is those two, and the centre is their difference.
   const wcPie = wcCa != null && wcCl != null ? [
     { name: "Current assets", full: "Current assets — what is owned", value: Math.max(0, wcCa), fill: "#1F4E8C" },
     { name: "Current liabilities", full: "Current liabilities — what is owed", value: Math.max(0, wcCl), fill: "#8C2A2A" },
@@ -389,7 +391,7 @@ export default function OverviewSection({ companies, view, bucket, prevBucket, g
         </Card>
 
         <Card title="Net working capital" right={<ChartToggle value={nwcView} onChange={setNwcView} />}
-          note={nwcView === "bars" ? `${scopeName}'s current assets against its current liabilities at the close of ${bucket || "the period"}, and the bank limit drawn (cash credit).` : `Net working capital = Current assets − Current liabilities, for ${scopeName} at the close of ${bucket || "the period"}.`}>
+          note={nwcView === "bars" ? `${scopeName}'s current assets against its current liabilities at the close of ${bucket || "the period"}, the difference (net working capital), and the bank limit drawn (cash credit).` : `Net working capital = Current assets − Current liabilities, for ${scopeName} at the close of ${bucket || "the period"}.`}>
           {nwcView === "bars" ? (
             wcBars.length === 0 ? <EmptyState>No working-capital figures for this period.</EmptyState> : <MiniBars data={wcBars} />
           ) : (

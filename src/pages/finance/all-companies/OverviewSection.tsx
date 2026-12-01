@@ -196,16 +196,12 @@ export default function OverviewSection({ companies, view, bucket, prevBucket, g
     { name: "Current liabilities", value: wcCl, fill: "#8C2A2A" },
     { name: "Cash credit used", value: wcCashCredit, fill: "#8B8F97" },
   ].filter((d): d is { name: string; value: number; fill: string } => d.value != null);
-  const wcPie = (() => {
-    const known = (wcCash ?? 0) + (wcInv ?? 0) + (wcDeb ?? 0);
-    const other = wcCa != null ? wcCa - known : 0;
-    return [
-      { name: "Cash & bank", full: "Cash & bank", value: wcCash ?? 0, fill: SERIES_COLORS[2] },
-      { name: "Inventory", full: "Inventory", value: wcInv ?? 0, fill: SERIES_COLORS[3] },
-      { name: "Debtors", full: "Debtors (receivables)", value: wcDeb ?? 0, fill: SERIES_COLORS[0] },
-      { name: "Advances & other", full: "Advance from debtors and other current assets", value: other, fill: "#B8B2A6" },
-    ].filter((d) => d.value > 0);
-  })();
+  // Net working capital is Current assets − Current liabilities, so the pie is those two and the centre is the difference.
+  const wcNet = wcCa != null && wcCl != null ? wcCa - wcCl : null;
+  const wcPie = wcCa != null && wcCl != null ? [
+    { name: "Current assets", full: "Current assets — what is owned", value: Math.max(0, wcCa), fill: "#1F4E8C" },
+    { name: "Current liabilities", full: "Current liabilities — what is owed", value: Math.max(0, wcCl), fill: "#8C2A2A" },
+  ].filter((d) => d.value > 0) : [];
   const shareBars = share.map((d) => ({ name: d.name, value: d.value, fill: d.fill }));
 
   // With one company picked there is nothing to split it between, so the panel shows that company's Sales period by period.
@@ -393,12 +389,12 @@ export default function OverviewSection({ companies, view, bucket, prevBucket, g
         </Card>
 
         <Card title="Net working capital" right={<ChartToggle value={nwcView} onChange={setNwcView} />}
-          note={nwcView === "bars" ? `${scopeName}'s current assets against its current liabilities at the close of ${bucket || "the period"}, and the bank limit drawn (cash credit).` : `What ${scopeName}'s current assets are made of at the close of ${bucket || "the period"}.`}>
+          note={nwcView === "bars" ? `${scopeName}'s current assets against its current liabilities at the close of ${bucket || "the period"}, and the bank limit drawn (cash credit).` : `Net working capital = Current assets − Current liabilities, for ${scopeName} at the close of ${bucket || "the period"}.`}>
           {nwcView === "bars" ? (
             wcBars.length === 0 ? <EmptyState>No working-capital figures for this period.</EmptyState> : <MiniBars data={wcBars} />
           ) : (
-            wcPie.length === 0 ? <EmptyState>No current-asset figures for this period.</EmptyState>
-              : <MiniDonut data={wcPie} centerLabel="Current assets" centerValue={fmtMoney(wcCa)} total={wcPie.reduce((t, d) => t + d.value, 0)} />
+            wcPie.length === 0 ? <EmptyState>No current-asset or current-liability figures for this period.</EmptyState>
+              : <MiniDonut data={wcPie} centerLabel="Net working capital" centerValue={fmtMoney(wcNet)} total={wcPie.reduce((t, d) => t + d.value, 0)} />
           )}
         </Card>
       </div>

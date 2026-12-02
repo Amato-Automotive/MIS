@@ -120,6 +120,7 @@ function Body({ c, view, bucket, prev }: { c: ConsolidatedCompany; view: TrendVi
   const accEnd = bucketEndDate(c.pl.sales, view, bucket);
   const accSales = accumulated(c.pl.sales, accEnd);
   const accPbitda = accumulated(c.pl.pbitda, accEnd);
+  const accPat = accumulated(c.pl.pat, accEnd);
 
   // Sparklines: the last few periods up to the picked one.
   const sparks = useMemo(() => {
@@ -289,10 +290,15 @@ function Body({ c, view, bucket, prev }: { c: ConsolidatedCompany; view: TrendVi
         <StatTile label="PAT Margin" value={margin == null ? "—" : `${(margin * 100).toFixed(1)}%`}
           delta={marginPp} deltaUnit="pts" vs={vs} accent={band?.bg ?? SERIES_COLORS[6]} spark={sparks.margin}
           badge={band ? { text: band.label, bg: band.bg, fg: band.fg } : null} />
-        <YearToDateTile sales={accSales} pbitda={accPbitda} />
+        <YearToDateTile sales={accSales} pbitda={accPbitda} pat={accPat} />
         <StatTile label="Net Working Capital" value={fmtMoney(cur.nwc)} exact={cur.nwc != null ? formatINR(cur.nwc) : undefined}
           delta={changePct(cur.nwc, old.nwc)} vs={vs} accent={SERIES_COLORS[6]} spark={sparks.nwc}
-          badge={currentRatio != null ? { text: `${currentRatio.toFixed(2)}× current`, bg: "#EEF1F5", fg: "#3B4654" } : null} />
+          badge={currentRatio != null ? { text: `${currentRatio.toFixed(2)}× current`, bg: "#EEF1F5", fg: "#3B4654" } : null}
+          extras={[
+            { label: "Debtors", value: fmtMoney(cur.debtors), exact: cur.debtors != null ? formatINR(cur.debtors) : undefined },
+            { label: "Creditors", value: fmtMoney(cur.creditors), exact: cur.creditors != null ? formatINR(cur.creditors) : undefined },
+            { label: "Inventory", value: fmtMoney(cur.inventory), exact: cur.inventory != null ? formatINR(cur.inventory) : undefined },
+          ]} />
       </div>
       <p className="text-[11px] text-gray-500 -mt-1">
         {c.label}, {bucket}. Sales, PBITDA and PAT are the period's totals; cash, working capital and the balance sheet are the position at its close.
@@ -474,15 +480,21 @@ function accumulated(series: ConsolidatedCompany["pl"]["sales"], end: string | n
 const monthYear = (iso: string, withYear: boolean) =>
   new Date(iso + "T00:00:00Z").toLocaleDateString("en-GB", { month: "short", ...(withYear ? { year: "numeric" } : {}), timeZone: "UTC" });
 
-/** One card for the year so far: accumulated Net Sales and accumulated PBITDA, as on the picked date. */
-function YearToDateTile({ sales, pbitda }: { sales: Accumulated | null; pbitda: Accumulated | null }) {
+/** One card for the year so far: accumulated Net Sales and PBITDA, and the PAT margin they leave, as on the picked date. */
+function YearToDateTile({ sales, pbitda, pat }: { sales: Accumulated | null; pbitda: Accumulated | null; pat: Accumulated | null }) {
   const any = sales ?? pbitda;
   const share = sales && pbitda && sales.value > 0 ? (pbitda.value / sales.value) * 100 : null;
+  // The same colour classification the PAT Margin card uses, over the year's totals.
+  const margin = sales && pat ? netPatMargin(sales.value, pat.value) : null;
+  const band = classifyMargin(margin);
   return (
     <div className="relative bg-white border border-[#EAE3D6] rounded-2xl p-4 overflow-hidden">
       <div className="absolute top-0 left-0 w-full h-[3px]" style={{ background: SERIES_COLORS[2] }} />
       <div className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Accumulated{any ? ` · ${any.name}` : ""}</div>
-      <div className="mt-1.5 flex flex-col gap-2">
+      <div className="text-[11px] text-gray-500 mt-0.5">
+        {any ? `${monthYear(any.from, false)} – ${monthYear(any.to, true)} · as on ${fmtAsAt(any.to)}` : "No monthly figures this year"}
+      </div>
+      <div className="mt-2 flex flex-col gap-2">
         <div>
           <div className="text-[10px] font-semibold uppercase tracking-wider text-gray-400">Net Sales</div>
           <div className="text-xl font-bold text-gray-800 tracking-tight leading-tight" title={sales ? formatINR(sales.value) : undefined}>{sales ? fmtMoney(sales.value) : "—"}</div>
@@ -494,9 +506,13 @@ function YearToDateTile({ sales, pbitda }: { sales: Accumulated | null; pbitda: 
           </div>
           <div className="text-xl font-bold text-gray-800 tracking-tight leading-tight" title={pbitda ? formatINR(pbitda.value) : undefined}>{pbitda ? fmtMoney(pbitda.value) : "—"}</div>
         </div>
-      </div>
-      <div className="text-[11px] text-gray-500 mt-1.5">
-        {any ? `${monthYear(any.from, false)} – ${monthYear(any.to, true)} · as on ${fmtAsAt(any.to)}` : "No monthly figures this year"}
+        <div>
+          <div className="flex items-center gap-2">
+            <span className="text-[10px] font-semibold uppercase tracking-wider text-gray-400">PAT margin</span>
+            {band && <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-md" style={{ background: band.bg, color: band.fg }}>{band.label}</span>}
+          </div>
+          <div className="text-xl font-bold text-gray-800 tracking-tight leading-tight" title={pat ? `PAT ${formatINR(pat.value)}` : undefined}>{margin == null ? "—" : `${(margin * 100).toFixed(1)}%`}</div>
+        </div>
       </div>
     </div>
   );

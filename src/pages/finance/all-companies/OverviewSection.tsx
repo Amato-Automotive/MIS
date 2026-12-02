@@ -48,13 +48,15 @@ const MONTHS_SHOWN = 12;
 const PERIOD_SHADES = ["#9DC1EE", "#7FAEE6", "#5F99DE", "#3F86D6", "#2a78d6", "#1F63B5", "#1A5399", "#2E6FB8", "#6BA2E0", "#4A8FDA", "#8DB8EA", "#2468C0"];
 
 /** A headline tile: the figure, its change on the previous period, and a sparkline of the recent periods. */
-export function StatTile({ label, value, exact, delta, deltaUnit = "%", vs, accent, spark, badge, foot, compact = false }: {
+export function StatTile({ label, value, exact, delta, deltaUnit = "%", vs, accent, spark, badge, foot, compact = false, extras }: {
   label: string; value: string; exact?: string; delta: number | null; deltaUnit?: "%" | "pts"; vs: string | null;
   accent: string; spark: number[]; badge?: { text: string; bg: string; fg: string } | null;
   /** A line under the figure, e.g. what period an accumulated figure covers. */
   foot?: string;
   /** A narrower tile, for seven in a row. */
   compact?: boolean;
+  /** Extra figures listed under the main one, e.g. the balances a working-capital figure is made of. */
+  extras?: { label: string; value: string; exact?: string }[];
 }) {
   const up = delta != null && delta >= 0;
   return (
@@ -77,6 +79,16 @@ export function StatTile({ label, value, exact, delta, deltaUnit = "%", vs, acce
         </div>
         <div className="shrink-0 pb-1"><Sparkline values={spark} width={compact ? 44 : 64} height={compact ? 22 : 26} color={accent} /></div>
       </div>
+      {extras && extras.length > 0 && (
+        <dl className="mt-2.5 pt-2 border-t border-[#F3EEE4] flex flex-col gap-1">
+          {extras.map((x) => (
+            <div key={x.label} className="flex items-baseline justify-between gap-2 text-[11px]">
+              <dt className="text-gray-500">{x.label}</dt>
+              <dd className="font-semibold tabular-nums text-gray-800" title={x.exact}>{x.value}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
     </div>
   );
 }

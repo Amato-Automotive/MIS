@@ -243,7 +243,7 @@ export default function ClientsTab({ headers }: { headers: Record<string, string
         {editClient !== null && (
           <ClientModal
             value={editClient}
-            onChange={setEditClient}
+            onChange={(v) => setEditClient(v as NonNullable<typeof editClient>)}
             users={users}
             saving={saving}
             onSave={handleSaveClient}
@@ -586,16 +586,16 @@ function ContactModal({ initial, saving, onSave, onClose }: {
         </div>
         <div className="flex flex-col gap-1.5">
           <label className="text-[11px] font-bold uppercase tracking-wider text-gray-500">Designation</label>
-          <input value={form.designation} onChange={(e) => set("designation", e.target.value)} placeholder="e.g. Procurement Manager" className={inp} />
+          <input value={form.designation ?? ""} onChange={(e) => set("designation", e.target.value)} placeholder="e.g. Procurement Manager" className={inp} />
         </div>
         <div className="grid grid-cols-2 gap-3">
           <div className="flex flex-col gap-1.5">
             <label className="text-[11px] font-bold uppercase tracking-wider text-gray-500">Phone</label>
-            <input value={form.phone} onChange={(e) => set("phone", e.target.value)} placeholder="+91 ..." className={inp} />
+            <input value={form.phone ?? ""} onChange={(e) => set("phone", e.target.value)} placeholder="+91 ..." className={inp} />
           </div>
           <div className="flex flex-col gap-1.5">
             <label className="text-[11px] font-bold uppercase tracking-wider text-gray-500">Email</label>
-            <input value={form.email} onChange={(e) => set("email", e.target.value)} type="email" placeholder="name@oem.com" className={inp} />
+            <input value={form.email ?? ""} onChange={(e) => set("email", e.target.value)} type="email" placeholder="name@oem.com" className={inp} />
           </div>
         </div>
         <label className="flex items-center gap-2 cursor-pointer select-none">
@@ -610,7 +610,7 @@ function ContactModal({ initial, saving, onSave, onClose }: {
         </label>
         <div className="flex flex-col gap-1.5">
           <label className="text-[11px] font-bold uppercase tracking-wider text-gray-500">Notes</label>
-          <textarea value={form.notes} onChange={(e) => set("notes", e.target.value)} rows={2} placeholder="Any notes..." className={textArea} />
+          <textarea value={form.notes ?? ""} onChange={(e) => set("notes", e.target.value)} rows={2} placeholder="Any notes..." className={textArea} />
         </div>
       </div>
       <div className="flex items-center justify-end gap-2 px-6 py-4 border-t border-gray-100">

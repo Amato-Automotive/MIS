@@ -73,7 +73,7 @@ const NAV_ITEMS: NavItem[] = [
   },
   {
     id: "projects",
-    label: "Client Projects",
+    label: "OEM Dashboard",
     icon: <FolderKanban size={16} />,
     path: "/dashboard/projects",
     moduleKey: "projects",

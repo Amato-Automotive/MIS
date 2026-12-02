@@ -1,6 +1,6 @@
-export type ModuleKey = "sales" | "leads" | "finance" | "oe_network" | "export" | "projects" | "chat";
+export type ModuleKey = "sales" | "leads" | "finance" | "oe_network" | "export" | "projects" | "projects_admin" | "chat";
 
-export const ALL_MODULES: ModuleKey[] = ["sales", "leads", "finance", "oe_network", "export", "projects", "chat"];
+export const ALL_MODULES: ModuleKey[] = ["sales", "leads", "finance", "oe_network", "export", "projects", "projects_admin", "chat"];
 
 export const MODULE_LABELS: Record<ModuleKey, string> = {
   sales: "Sales (AFAC)",
@@ -8,7 +8,8 @@ export const MODULE_LABELS: Record<ModuleKey, string> = {
   finance: "Finance",
   oe_network: "OE Network",
   export: "Export",
-  projects: "Client Projects",
+  projects: "OEM Dashboard",
+  projects_admin: "OEM Dashboard — Admin",
   chat: "AI Assistant",
 };
 
@@ -18,5 +19,7 @@ export function canAccessModule(
   moduleKey: ModuleKey
 ): boolean {
   if (!user) return false;
-  return user.role === "superadmin" || (user.modules ?? []).includes(moduleKey);
+  const mods = user.modules ?? [];
+  // An OEM admin can open the OEM Dashboard without ticking it separately.
+  return user.role === "superadmin" || mods.includes(moduleKey) || (moduleKey === "projects" && mods.includes("projects_admin"));
 }

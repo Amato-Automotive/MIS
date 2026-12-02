@@ -1,6 +1,6 @@
 import { useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
-import { TrendingUp, BarChart2, Wallet, UserCog, ArrowUpRight, LayoutDashboard, CarFront, Globe2, Sparkles } from "lucide-react";
+import { TrendingUp, BarChart2, Wallet, UserCog, ArrowUpRight, LayoutDashboard, CarFront, Globe2, Sparkles, FolderKanban } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { ModuleKey, canAccessModule } from "@/lib/modules";
 
@@ -66,6 +66,16 @@ const TILES: ModuleTile[] = [
     color: "#64748b",
     bg: "#f1f5f9",
     moduleKey: "export",
+  },
+  {
+    id: "projects",
+    label: "OEM Dashboard",
+    description: "Client-wise OEM projects, activities, status and owners",
+    icon: <FolderKanban size={24} />,
+    path: "/dashboard/projects",
+    color: "#d97706",
+    bg: "#fffbeb",
+    moduleKey: "projects",
   },
   {
     id: "assistant",

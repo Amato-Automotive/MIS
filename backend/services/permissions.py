@@ -10,7 +10,10 @@ from models import User, UserModuleAccess, UserSheetSourceAccess, SheetSource
 # "chat" is the AI assistant. Unlike the others it is a door, not data: what a
 # user can ask about is still decided by the data modules they hold
 # (services/chat_scope.py:DATA_MODULES deliberately leaves it out).
-VALID_MODULES = {"sales", "leads", "finance", "oe_network", "export", "projects", "chat"}
+# "projects_admin" is a door too: full OEM Dashboard rights (all clients, the
+# Clients & People lists, creating logins for responsible persons) without the
+# management role. It grants no data to the chatbot.
+VALID_MODULES = {"sales", "leads", "finance", "oe_network", "export", "projects", "projects_admin", "chat"}
 
 
 def user_has_module(db: Session, user: User, module: str) -> bool:

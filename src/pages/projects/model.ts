@@ -20,6 +20,8 @@ export interface ProjectRow {
   client: string; project: string; activity: string | null; type: string | null;
   status: Status | null; timeline: string | null; owner: string | null;
   remarks: string | null; closure: string | null; final: Status | null;
+  // Set on rows from the API; absent on the preview's sample rows.
+  id?: string; imported?: boolean; sample?: boolean; updated_at?: string | null; updated_by_name?: string | null;
 }
 export interface Reason { text: string; level: HealthLevel }
 export interface Judged extends ProjectRow { health: HealthLevel; reasons: Reason[]; done: boolean }
@@ -132,3 +134,13 @@ export function takeaways(rows: Judged[]): string[] {
   if (!out.length) out.push("No project is overdue or due soon. Everything that can be judged is on track.");
   return out.slice(0, 4);
 }
+
+// ── Masters (pick-lists kept by the portal) ───────────────────────────────────
+export interface ClientMaster { id: string; name: string; sort_order: number; projects: number }
+export interface OwnerMaster {
+  id: string; name: string; phone: string | null; email: string | null; projects: number;
+  user_id: string | null; user_name: string | null; user_email: string | null; client_ids: string[];
+}
+export interface UserOption { id: string; name: string; email: string; role: string }
+/** What the logged-in user may see: all = management; otherwise the person their login is linked to. */
+export interface Scope { all: boolean; person: string | null; clients: string[] | null }

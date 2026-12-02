@@ -49,7 +49,7 @@ def test_every_scoped_oe_table_has_a_rep_policy():
 
 def test_chat_is_a_door_not_a_data_module():
     assert "chat" in VALID_MODULES and "chat" not in DATA_MODULES
-    assert set(DATA_MODULES) | {"chat"} == VALID_MODULES
+    assert set(DATA_MODULES) | {"chat", "projects_admin"} == VALID_MODULES
     assert set(SOURCE_MODULES) == set(DATA_MODULES)
 
 

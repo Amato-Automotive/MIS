@@ -9,7 +9,7 @@ import { useMemo, useState } from "react";
 import { motion } from "framer-motion";
 import {
   AlertOctagon, AlertTriangle, Eye, CheckCircle2, PauseCircle, HelpCircle, Search,
-  FolderKanban, ListChecks, Flame, CalendarClock, ChevronDown, Lightbulb, Info,
+  FolderKanban, ListChecks, Flame, CalendarClock, ChevronDown, Lightbulb, Info, Pencil, Trash2,
 } from "lucide-react";
 import {
   ResponsiveContainer, PieChart, Pie, Cell, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid, LabelList,
@@ -22,16 +22,16 @@ import {
   type ProjectRow, type Judged,
 } from "./model";
 
-type TabId = "overview" | "clients" | "projects" | "sheet";
+type TabId = string;
 const TABS: { id: TabId; label: string }[] = [
   { id: "overview", label: "Overview" }, { id: "clients", label: "Clients" }, { id: "projects", label: "All Projects" },
   { id: "sheet", label: "Data Source Sheet" },
 ];
-const SUBTITLES: Record<TabId, string> = {
+const SUBTITLES: Record<string, string> = {
   overview: "Portfolio health at a glance — what needs attention, who owns it, and what is coming up",
   clients: "Every client side by side — workload, completion and risk",
-  projects: "The full project register — click a row for the reasoning behind its colour",
-  sheet: "Connect and sync the client projects workbook",
+  projects: "The full project register — click a row for the reasoning behind its colour, or to edit it",
+  sheet: "Connect the client projects workbook and import new rows from it",
 };
 const TILE: Record<HealthLevel, { icon: React.ReactNode; role: { color: string; bg: string }; sub: string }> = {
   critical: { icon: <AlertOctagon size={18} />, role: KPI.danger, sub: "a date is well past" },
@@ -61,13 +61,21 @@ function Read({ children }: { children: React.ReactNode }) {
   );
 }
 
+/** Row edit/delete handlers; without them (the preview) the register is read-only. */
+export interface RowActions { onEdit: (r: ProjectRow) => void; onDelete: (r: ProjectRow) => void }
+
+/** A screen of its own (no filter bar), placed before the Data Source Sheet tab. */
+export interface ExtraTab { id: string; label: string; subtitle: string; node: React.ReactNode }
+
 /** `sheetTab` is the manager-only data-source screen; without it the tab is hidden.
- *  `actions` sits at the right of the filter bar (refresh / sync). */
-export default function ProjectsPage({ rows, today = new Date(), sample = false, sheetTab, actions, notice }:
+ *  `actions` sits at the right of the filter bar (add / refresh / import). */
+export default function ProjectsPage({ rows, today = new Date(), sample = false, sheetTab, actions, notice, rowActions, extraTabs = [] }:
   { rows: ProjectRow[]; today?: Date; sample?: boolean; sheetTab?: React.ReactNode;
-    actions?: React.ReactNode; notice?: React.ReactNode }) {
-  const tabs = TABS.filter((t) => t.id !== "sheet" || sheetTab);
+    actions?: React.ReactNode; notice?: React.ReactNode; rowActions?: RowActions; extraTabs?: ExtraTab[] }) {
+  const tabs = [...TABS.filter((t) => t.id !== "sheet"), ...extraTabs.map(({ id, label }) => ({ id, label })),
+    ...TABS.filter((t) => t.id === "sheet" && sheetTab)];
   const [tab, setTab] = useState<TabId>("overview");
+  const extra = extraTabs.find((t) => t.id === tab);
   const [f, setF] = useState<F>(NONE);
   const all = useMemo(() => judgeAll(rows, today), [rows, today]);
   const shown = useMemo(() => all.filter((r) =>
@@ -85,13 +93,13 @@ export default function ProjectsPage({ rows, today = new Date(), sample = false,
         className="flex items-center justify-between flex-wrap gap-3">
         <div className="min-w-0 flex-1">
           <h1 className="flex flex-wrap items-center gap-x-3">
-            <span className="page-title-dark">PROJECTS</span>
+            <span className="page-title-dark">OEM DASHBOARD</span>
             <span className="page-title-orange">{(tabs.find((t) => t.id === tab) ?? tabs[0]).label.toUpperCase()}</span>
           </h1>
           <div className="flex items-center gap-2 mt-1 min-w-0">
             <div className="w-8 h-0.5 bg-gray-800 rounded shrink-0" />
             <div className="w-4 h-0.5 rounded shrink-0" style={{ background: "#f46617" }} />
-            <p className="text-[11px] font-bold uppercase tracking-widest text-gray-500 truncate">{SUBTITLES[tab]}</p>
+            <p className="text-[11px] font-bold uppercase tracking-widest text-gray-500 truncate">{extra?.subtitle ?? SUBTITLES[tab]}</p>
           </div>
         </div>
         <div className="flex items-center gap-3 shrink-0">
@@ -111,7 +119,7 @@ export default function ProjectsPage({ rows, today = new Date(), sample = false,
         </div>
       </motion.div>
 
-      {tab === "sheet" ? sheetTab : (<>
+      {tab === "sheet" ? sheetTab : extra ? extra.node : (<>
       <FilterBar>
         <Select value={f.client} onChange={set("client")} options={opts("All clients", all.map((r) => r.client))} placeholder="Client" />
         <Select value={f.type} onChange={set("type")} options={opts("All types", all.map((r) => r.type))} placeholder="Type" />
@@ -136,7 +144,7 @@ export default function ProjectsPage({ rows, today = new Date(), sample = false,
         </div>
       ) : tab === "overview" ? <Overview rows={shown} today={today} drill={drill} />
         : tab === "clients" ? <Clients rows={shown} drill={drill} />
-        : <Register rows={shown} />}
+        : <Register rows={shown} rowActions={rowActions} />}
       </>)}
     </div>
   );
@@ -412,8 +420,8 @@ function Ring({ pct }: { pct: number }) {
 
 // ── Register ──────────────────────────────────────────────────────────────────
 
-function Register({ rows }: { rows: Judged[] }) {
-  const [openRow, setOpenRow] = useState<number | null>(null);
+function Register({ rows, rowActions }: { rows: Judged[]; rowActions?: RowActions }) {
+  const [openRow, setOpenRow] = useState<string | null>(null);
   const sorted = useMemo(() => [...rows].sort(worstFirst), [rows]);
   const th = "py-2.5 pr-3 text-left text-[10px] font-bold uppercase tracking-wider text-gray-500 whitespace-nowrap";
   return (
@@ -425,15 +433,17 @@ function Register({ rows }: { rows: Judged[] }) {
             {["Client", "Project / Model", "On going activity", "Type", "Status", "Timeline", "Responsibility", "Closure deadline"].map((h) => <th key={h} className={th}>{h}</th>)}
             <th className="w-6" />
           </tr></thead>
-          <tbody>{sorted.map((r, i) => (
-            <RegRow key={i} r={r} open={openRow === i} toggle={() => setOpenRow(openRow === i ? null : i)} />))}</tbody>
+          <tbody>{sorted.map((r, i) => {
+            const k = r.id ?? String(i);
+            return <RegRow key={k} r={r} open={openRow === k} toggle={() => setOpenRow(openRow === k ? null : k)} rowActions={rowActions} />;
+          })}</tbody>
         </table>
       </div>
     </Panel>
   );
 }
 
-function RegRow({ r, open, toggle }: { r: Judged; open: boolean; toggle: () => void }) {
+function RegRow({ r, open, toggle, rowActions }: { r: Judged; open: boolean; toggle: () => void; rowActions?: RowActions }) {
   const lv: HealthLevel = r.done ? "on_track" : r.health;
   return (
     <>
@@ -462,6 +472,24 @@ function RegRow({ r, open, toggle }: { r: Judged; open: boolean; toggle: () => v
                 <p className="text-xs text-gray-600">{r.remarks ?? "No remarks recorded."}</p>
               </div>
             </div>
+            {(rowActions || r.updated_at) && (
+              <div className="flex items-center justify-between gap-3 mt-3 pt-3 border-t border-gray-100">
+                <p className="text-[10px] text-gray-400">
+                  {r.sample ? "Sample row — delete or edit it when the real data is in" : r.imported ? "Imported from the sheet" : "Added in the portal"}
+                  {r.updated_at && <> · last changed {fmtDay(r.updated_at.slice(0, 10))}{r.updated_by_name ? ` by ${r.updated_by_name}` : ""}</>}
+                </p>
+                {rowActions && r.id && (
+                  <div className="flex items-center gap-1.5">
+                    <button onClick={(e) => { e.stopPropagation(); rowActions.onEdit(r); }}
+                      className="flex items-center gap-1 text-[11px] font-semibold text-gray-700 px-2.5 py-1 rounded-lg border border-gray-200 bg-white hover:border-orange-300 hover:text-brand-orange">
+                      <Pencil size={11} /> Edit
+                    </button>
+                    <button onClick={(e) => { e.stopPropagation(); rowActions.onDelete(r); }}
+                      className="flex items-center gap-1 text-[11px] font-semibold text-gray-500 px-2.5 py-1 rounded-lg border border-gray-200 bg-white hover:border-red-200 hover:text-red-600">
+                      <Trash2 size={11} /> Delete
+                    </button>
+                  </div>)}
+              </div>)}
           </td>
         </tr>)}
     </>

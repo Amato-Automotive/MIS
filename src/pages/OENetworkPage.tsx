@@ -28,6 +28,7 @@ import {
 import OemTargetsTab from "./oe-network/OemTargetsTab";
 import DealersTab from "./oe-network/dealers";
 import MyVisitsTab from "./oe-network/MyVisitsTab";
+import ClientsTab from "./oe-network/ClientsTab";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 interface OESource {
@@ -176,7 +177,7 @@ const CATEGORY_META: Record<string, { color: string; bg: string }> = {
 const categoryMeta = (key: string) => CATEGORY_META[key] ?? { color: "#6b7280", bg: "#f9fafb" };
 
 type TabId = "overview" | "indepth" | "dealers" | "activity" | "targets" | "oemtargets"
-  | "sheets" | "myvisits";
+  | "sheets" | "myvisits" | "clients";
 type Metric = "value" | "nos";
 
 function Pagination({ page, total, perPage, onPage }: {
@@ -2452,6 +2453,7 @@ const TABS: { id: TabId; label: string }[] = [
   { id: "targets", label: "Salesperson Targets" },
   { id: "oemtargets", label: "OEM Targets" },
   { id: "myvisits", label: "My Visits" },
+  { id: "clients", label: "Clients" },
   { id: "sheets", label: "Data Source Sheets" },
 ];
 
@@ -2463,6 +2465,7 @@ const TAB_SUBTITLES: Record<TabId, string> = {
   targets: "Quarterly target vs achievement by salesperson and OEM",
   oemtargets: "The financial year's target agreed with each brand, and where it stands",
   myvisits: "Every visit and call you have submitted, in full — and exportable",
+  clients: "OEM brand accounts and their key contacts",
   sheets: "Connect and sync the source Google Sheets",
 };
 
@@ -2477,7 +2480,7 @@ export default function OENetworkPage() {
   // slice of their own work. Hidden here AND refused by the API; the tab strip
   // is a convenience, not the control.
   const tabs = useMemo(
-    () => TABS.filter((t) => (t.id === "sheets" || t.id === "oemtargets" ? !scoped
+    () => TABS.filter((t) => (t.id === "sheets" || t.id === "oemtargets" || t.id === "clients" ? !scoped
                             : t.id === "myvisits" ? scoped
                             : true)),
     [scoped]);
@@ -2538,6 +2541,7 @@ export default function OENetworkPage() {
       {activeTab === "targets" && <TargetsTab headers={headers} />}
       {activeTab === "oemtargets" && <OemTargetsTab headers={headers} />}
       {activeTab === "myvisits" && <MyVisitsTab headers={headers} />}
+      {activeTab === "clients" && <ClientsTab headers={headers} />}
       {activeTab === "sheets" && <SheetsTab headers={headers} />}
     </div>
   );

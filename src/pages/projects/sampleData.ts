@@ -1,0 +1,197 @@
+// Generated from the sample workbook — placeholder rows, replaced by the synced sheet later.
+import type { ProjectRow } from "./model";
+
+export const SAMPLE_ROWS: ProjectRow[] = [
+  {
+    "client": "M&M",
+    "project": "XUV700 Facelift",
+    "activity": "Seat cover pattern approval",
+    "type": "New Development",
+    "status": "In Progress",
+    "timeline": "2026-12-05",
+    "owner": "Rahul S.",
+    "remarks": "Awaiting fabric sign-off from client",
+    "closure": "2027-01-31",
+    "final": "In Progress"
+  },
+  {
+    "client": "M&M",
+    "project": "Thar Roxx",
+    "activity": "Trial lot production",
+    "type": "Trial",
+    "status": "Delayed",
+    "timeline": "2026-11-20",
+    "owner": "Amit K.",
+    "remarks": "Stitching jig modification pending",
+    "closure": "2026-12-20",
+    "final": "Delayed"
+  },
+  {
+    "client": "M&M",
+    "project": "Scorpio N",
+    "activity": "Cost revision",
+    "type": "Commercial",
+    "status": "Completed",
+    "timeline": "2026-11-10",
+    "owner": "Neha P.",
+    "remarks": "New rates accepted",
+    "closure": "2026-11-15",
+    "final": "Completed"
+  },
+  {
+    "client": "SKODA-VW",
+    "project": "Kylaq",
+    "activity": "Sample submission",
+    "type": "New Development",
+    "status": "In Progress",
+    "timeline": "2026-12-12",
+    "owner": "Vikas T.",
+    "remarks": "Samples sent for fit check",
+    "closure": "2027-02-15",
+    "final": "In Progress"
+  },
+  {
+    "client": "SKODA-VW",
+    "project": "Slavia",
+    "activity": "Quality audit",
+    "type": "Quality",
+    "status": "On Hold",
+    "timeline": "2026-12-01",
+    "owner": "Neha P.",
+    "remarks": "Audit date to be confirmed by client",
+    "closure": "2027-01-10",
+    "final": "On Hold"
+  },
+  {
+    "client": "RENAULT-NISSAN",
+    "project": "Kiger",
+    "activity": "PPAP submission",
+    "type": "Documentation",
+    "status": "In Progress",
+    "timeline": "2026-12-08",
+    "owner": "Rahul S.",
+    "remarks": "Dimensional report in review",
+    "closure": "2027-01-15",
+    "final": "In Progress"
+  },
+  {
+    "client": "RENAULT-NISSAN",
+    "project": "Magnite",
+    "activity": "Tooling readiness",
+    "type": "Tooling",
+    "status": "Completed",
+    "timeline": "2026-11-18",
+    "owner": "Amit K.",
+    "remarks": "Cutting dies approved",
+    "closure": "2026-11-25",
+    "final": "Completed"
+  },
+  {
+    "client": "STELLANTIS",
+    "project": "Citroen C3",
+    "activity": "Material testing",
+    "type": "Quality",
+    "status": "In Progress",
+    "timeline": "2026-12-15",
+    "owner": "Vikas T.",
+    "remarks": "Flammability test booked",
+    "closure": "2027-02-28",
+    "final": "In Progress"
+  },
+  {
+    "client": "STELLANTIS",
+    "project": "Jeep Compass",
+    "activity": "Initial enquiry",
+    "type": "New Development",
+    "status": "Not Started",
+    "timeline": "2027-01-10",
+    "owner": "Neha P.",
+    "remarks": "RFQ expected next month",
+    "closure": "2027-04-30",
+    "final": "Not Started"
+  },
+  {
+    "client": "MOBIS",
+    "project": "Creta",
+    "activity": "Mass production ramp-up",
+    "type": "Production",
+    "status": "In Progress",
+    "timeline": "2026-12-20",
+    "owner": "Amit K.",
+    "remarks": "Daily output at 70% of plan",
+    "closure": "2027-01-31",
+    "final": "In Progress"
+  },
+  {
+    "client": "MOBIS",
+    "project": "Venue",
+    "activity": "Packaging approval",
+    "type": "Logistics",
+    "status": "Delayed",
+    "timeline": "2026-11-22",
+    "owner": "Rahul S.",
+    "remarks": "Returnable trays not yet delivered",
+    "closure": "2026-12-18",
+    "final": "Delayed"
+  },
+  {
+    "client": "ADIENT",
+    "project": "Seat Frame Cover A",
+    "activity": "Pattern correction",
+    "type": "New Development",
+    "status": "In Progress",
+    "timeline": "2026-12-03",
+    "owner": "Vikas T.",
+    "remarks": "Revision 2 shared",
+    "closure": "2027-01-20",
+    "final": "In Progress"
+  },
+  {
+    "client": "LEAR",
+    "project": "Rear Bench 60:40",
+    "activity": "Costing",
+    "type": "Commercial",
+    "status": "Completed",
+    "timeline": "2026-11-12",
+    "owner": "Neha P.",
+    "remarks": "Quote finalised",
+    "closure": "2026-11-20",
+    "final": "Completed"
+  },
+  {
+    "client": "LEAR",
+    "project": "Headrest Cover",
+    "activity": "Trial lot",
+    "type": "Trial",
+    "status": "Not Started",
+    "timeline": "2026-12-28",
+    "owner": "Amit K.",
+    "remarks": "Material yet to arrive",
+    "closure": "2027-02-10",
+    "final": "Not Started"
+  },
+  {
+    "client": "TM SEATING",
+    "project": "Driver Seat Set",
+    "activity": "Fit & finish review",
+    "type": "Quality",
+    "status": "On Hold",
+    "timeline": "2026-12-10",
+    "owner": "Rahul S.",
+    "remarks": "Client revising drawing",
+    "closure": "2027-01-25",
+    "final": "On Hold"
+  },
+  {
+    "client": "MAYUR",
+    "project": "Fabric Sourcing",
+    "activity": "Supplier development",
+    "type": "Sourcing",
+    "status": "In Progress",
+    "timeline": "2026-12-18",
+    "owner": "Vikas T.",
+    "remarks": "Two suppliers shortlisted",
+    "closure": "2027-02-05",
+    "final": "In Progress"
+  }
+];

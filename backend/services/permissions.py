@@ -10,7 +10,7 @@ from models import User, UserModuleAccess, UserSheetSourceAccess, SheetSource
 # "chat" is the AI assistant. Unlike the others it is a door, not data: what a
 # user can ask about is still decided by the data modules they hold
 # (services/chat_scope.py:DATA_MODULES deliberately leaves it out).
-VALID_MODULES = {"sales", "leads", "finance", "oe_network", "export", "chat"}
+VALID_MODULES = {"sales", "leads", "finance", "oe_network", "export", "projects", "chat"}
 
 
 def user_has_module(db: Session, user: User, module: str) -> bool:

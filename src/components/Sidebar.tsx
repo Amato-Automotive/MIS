@@ -10,6 +10,7 @@ import {
   FileSpreadsheet,
   CarFront,
   Globe2,
+  FolderKanban,
   Sparkles,
 } from "lucide-react";
 import { useAuth, UserRole } from "@/context/AuthContext";
@@ -69,6 +70,13 @@ const NAV_ITEMS: NavItem[] = [
     icon: <Globe2 size={16} />,
     path: "/dashboard/export",
     moduleKey: "export",
+  },
+  {
+    id: "projects",
+    label: "Client Projects",
+    icon: <FolderKanban size={16} />,
+    path: "/dashboard/projects",
+    moduleKey: "projects",
   },
   {
     id: "assistant",

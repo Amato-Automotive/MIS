@@ -11,6 +11,7 @@ import OENetworkPage from "@/pages/OENetworkPage";
 import LeadsPage from "@/pages/LeadsPage";
 import SheetGuidePage from "@/pages/SheetGuidePage";
 import ExportPage from "@/pages/export/ExportPage";
+import ProjectsModule from "@/pages/projects/ProjectsModule";
 import AssistantPage from "@/pages/AssistantPage";
 import { ToastProvider } from "@/components/ui/Toast";
 import ProfilePage from "@/pages/ProfilePage";
@@ -86,6 +87,7 @@ function AppRoutes() {
         <Route path="leads/upload" element={<Navigate to="/dashboard/leads" replace />} />
         <Route path="sheet-guide" element={<SheetGuidePage />} />
         <Route path="export" element={<ExportPage />} />
+        <Route path="projects" element={<ProjectsModule />} />
         <Route path="assistant" element={<AssistantPage />} />
         <Route path="users" element={<UsersPage />} />
         <Route path="profile" element={<ProfilePage />} />

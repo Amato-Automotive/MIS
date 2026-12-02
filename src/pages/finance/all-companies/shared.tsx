@@ -6,7 +6,11 @@ import { formatCompact, formatINR } from "../format";
 
 export type Series = (TimelineInput & { percent?: number | null })[];
 
-export type WcKey = "cash" | "inventory" | "debtors" | "current_assets" | "creditors" | "current_liabilities" | "nwc";
+export type WcKey =
+  | "cash" | "inventory" | "debtors" | "advance_from_debtors" | "other_current_assets" | "current_assets"
+  | "creditors" | "advance_to_vendors" | "gst_payables" | "salary_wages_payables" | "other_current_liabilities" | "current_liabilities"
+  | "nwc" | "cash_credit_used"
+  | "inventory_lt90" | "inventory_gt90" | "debtors_lt90" | "debtors_gt90" | "creditors_lt90" | "creditors_gt90";
 
 export interface SalesChannel { key: string; label: string; item_no: number; series: Series }
 
@@ -24,6 +28,7 @@ export interface ConsolidatedCompany {
   short_label: string;
   pl: { sales: Series; gross: Series; pbitda: Series; pat: Series };
   bs: { sources: Series; application: Series };
+  /** Every working-capital line; one the sheet lacks comes back as an empty series. */
   wc: Record<WcKey, Series>;
   sales_channels: SalesChannel[];
   sales_total: Series;

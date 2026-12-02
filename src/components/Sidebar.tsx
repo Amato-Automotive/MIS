@@ -174,6 +174,14 @@ export default function Sidebar() {
                 <span className="nav-icon">{item.icon}</span>
                 <span className="text-sm font-medium">{item.label}</span>
               </button>
+              {/* The Finance view controls (monthly / quarterly / yearly, period, filters) land here. */}
+              {item.id === "finance" && isActive && (
+                <div className="mx-1 mt-1.5 mb-2 flex flex-col gap-2">
+                  <div id="sidebar-finance-company" className="empty:hidden" />
+                  <div id="sidebar-finance-filter" className="empty:hidden" />
+                  <div id="sidebar-finance-view" className="empty:hidden" />
+                </div>
+              )}
             </div>
           );
         })}

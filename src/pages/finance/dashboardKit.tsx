@@ -8,7 +8,8 @@
 // current mix as a donut, how that mix shifts over time as a stacked area, the
 // numbers + each line's mini-trend as a sparkline table, and what moved most as
 // a movers list — four different facts, never the same number replotted.
-import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
+import { createContext, useContext, useLayoutEffect, useMemo, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import {
   ResponsiveContainer, ComposedChart, Area, Bar, BarChart, Line, LineChart,
   PieChart, Pie, Cell, XAxis, YAxis, CartesianGrid, Tooltip, ReferenceLine,
@@ -406,6 +407,13 @@ export const StickyLeadingContext = createContext<{ leading: ReactNode; top: num
   top: 68,
 });
 
+/** Id of the element in the sidebar that DashboardControls renders into. */
+export const SIDEBAR_VIEW_SLOT = "sidebar-finance-view";
+/** Id of the sidebar element the company selector renders into (above the View controls). */
+export const SIDEBAR_COMPANY_SLOT = "sidebar-finance-company";
+/** Id of the sidebar element for page filters (e.g. the company group), directly under the company selector. */
+export const SIDEBAR_FILTER_SLOT = "sidebar-finance-filter";
+
 export function DashboardControls({ view, onView, labels, bucket, onBucket, leading, filters }:
   { view: TrendView; onView: (v: TrendView) => void; labels: string[]; bucket: string;
     onBucket: (v: string) => void;
@@ -416,6 +424,63 @@ export function DashboardControls({ view, onView, labels, bucket, onBucket, lead
     filters?: ReactNode }) {
   const { leading: injected, top } = useContext(StickyLeadingContext);
   const lead = leading ?? injected;
+
+  // The app's left sidebar has a slot under "Finance" (SIDEBAR_VIEW_SLOT). When it is
+  // there, the View controls live in it as the Finance sub-items, so they never sit on
+  // top of the charts; without it (narrow screens, other layouts) the bar stays inline.
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
+  const [filterSlot, setFilterSlot] = useState<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    setSlot(document.getElementById(SIDEBAR_VIEW_SLOT));
+    setFilterSlot(document.getElementById(SIDEBAR_FILTER_SLOT));
+    return () => { setSlot(null); setFilterSlot(null); };
+  }, []);
+  if (slot) {
+    const idx = labels.indexOf(bucket);
+    const step = (d: number) => { const n = labels[idx + d]; if (n) onBucket(n); };
+    const arrow = "w-8 h-9 shrink-0 rounded-lg border border-orange-100 bg-white text-gray-600 text-base leading-none flex items-center justify-center hover:bg-orange-50 hover:text-orange-600 disabled:opacity-30 disabled:hover:bg-white disabled:hover:text-gray-600 transition-colors";
+    const filterCard = (
+      <div className="rounded-2xl bg-orange-50/60 border border-orange-100 p-3 flex flex-col gap-1.5 [&_select]:w-full [&_select]:h-9 [&_select]:bg-white [&_select]:border [&_select]:border-orange-100 [&>*]:w-full [&>*]:min-w-0">
+        <span className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Company group</span>
+        {filters}
+      </div>
+    );
+    return (<>
+      {filters && filterSlot && createPortal(filterCard, filterSlot)}
+      {createPortal(
+      <div className="rounded-2xl bg-orange-50/60 border border-orange-100 p-3 flex flex-col gap-3">
+        <div className="flex flex-col gap-1.5">
+          <span className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Show figures by</span>
+          <div className="grid grid-cols-3 gap-0.5 bg-white border border-orange-100 rounded-xl p-0.5" role="group" aria-label="Period type">
+            {(["monthly", "quarterly", "yearly"] as TrendView[]).map((v) => (
+              <button key={v} type="button" onClick={() => onView(v)} aria-pressed={view === v}
+                className={`text-[11px] font-semibold py-1.5 rounded-lg capitalize transition-all ${view === v ? "bg-orange-500 text-white shadow-sm" : "text-gray-600 hover:bg-orange-50"}`}>
+                {v === "monthly" ? "Month" : v === "quarterly" ? "Quarter" : "Year"}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <span className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Period</span>
+          <div className="flex items-center gap-1.5">
+            <button type="button" className={arrow} onClick={() => step(-1)} disabled={idx <= 0} aria-label="Earlier period" title="Earlier period">‹</button>
+            <select value={bucket} onChange={(e) => onBucket(e.target.value)} aria-label="Period"
+              className="flex-1 min-w-0 h-9 text-[12px] font-bold text-gray-800 bg-white border border-orange-100 rounded-lg px-2 outline-none focus:border-orange-400 text-center">
+              {labels.map((l) => <option key={l} value={l}>{l}</option>)}
+            </select>
+            <button type="button" className={arrow} onClick={() => step(1)} disabled={idx < 0 || idx >= labels.length - 1} aria-label="Later period" title="Later period">›</button>
+          </div>
+        </div>
+        {filters && !filterSlot && (
+          <div className="flex flex-col gap-1.5 border-t border-orange-100 pt-3 [&>*]:w-full [&>*]:min-w-0">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Filter</span>
+            {filters}
+          </div>
+        )}
+      </div>,
+      slot,
+    )}</>);
+  }
   return (
     <div
       className="no-print sticky z-20 flex items-center justify-between flex-wrap gap-2 bg-white/90 backdrop-blur border border-[#EAE3D6] rounded-xl px-3 py-2 shadow-sm"

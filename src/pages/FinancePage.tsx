@@ -1,4 +1,5 @@
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useLayoutEffect, useCallback, useRef } from "react";
+import { createPortal } from "react-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   RefreshCw, Plus, ChevronDown, ChevronUp, CheckCircle2, XCircle, Clock, History, Trash2, Pencil, Printer, Database,
@@ -7,6 +8,7 @@ import { useAuth } from "@/context/AuthContext";
 import { useToast } from "@/components/ui/Toast";
 import Select from "@/components/ui/Select";
 import BalanceSheetView from "@/pages/finance/BalanceSheetView";
+import CompanyHighlights from "@/pages/finance/CompanyHighlights";
 import ProfitLossView from "@/pages/finance/ProfitLossView";
 import PlantOpsView from "@/pages/finance/PlantOpsView";
 import BudgetView from "@/pages/finance/BudgetView";
@@ -16,7 +18,7 @@ import ConsolidatedView from "@/pages/finance/ConsolidatedView";
 import type { CompanyGroup } from "@/pages/finance/all-companies/shared";
 import CompanyGroupsManager from "@/pages/finance/CompanyGroupsManager";
 import { useCompanyGroups } from "@/pages/finance/useCompanyGroups";
-import { StickyLeadingContext } from "@/pages/finance/dashboardKit";
+import { StickyLeadingContext, SIDEBAR_COMPANY_SLOT } from "@/pages/finance/dashboardKit";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
 
@@ -39,7 +41,7 @@ interface SyncHistoryItem {
   id: string; rows_total: number; rows_inserted: number; rows_updated: number;
   rows_failed: number; rows_deleted: number; status: string; synced_at: string;
 }
-type Statement = "balance_sheet" | "profit_loss" | "plant_ops" | "cash_flow" | "budget" | "unit_economics";
+type Statement = "highlights" | "balance_sheet" | "profit_loss" | "plant_ops" | "cash_flow" | "budget" | "unit_economics";
 type Tab = Statement | "sheets";
 
 export default function FinancePage() {
@@ -51,14 +53,15 @@ export default function FinancePage() {
   const [sources, setSources] = useState<SheetSourceItem[]>([]);
   const companyGroups = useCompanyGroups();
   const [selectedId, setSelectedId] = useState<string>("");
-  const [activeTab, setActiveTab] = useState<Tab>("balance_sheet");
+  const [activeTab, setActiveTab] = useState<Tab>("highlights");
   const [refreshNonce, setRefreshNonce] = useState(0); // bumped after a sync to refetch the active view
 
-  // Once the page's own company selector scrolls out of view, a compact copy of
-  // it takes over the sticky controls bar so switching company never needs a
-  // scroll back to the top.
-  const selectorRef = useRef<HTMLDivElement | null>(null);
-  const [selectorVisible, setSelectorVisible] = useState(true);
+  // The company selector lives in the app sidebar (under Finance), found once mounted.
+  const [companySlot, setCompanySlot] = useState<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    setCompanySlot(document.getElementById(SIDEBAR_COMPANY_SLOT));
+    return () => setCompanySlot(null);
+  }, []);
 
   // The sticky header wraps at narrow widths, so its height is measured rather
   // than hardcoded — the controls bar sticks directly beneath whatever it is.
@@ -136,20 +139,6 @@ export default function FinancePage() {
     setHeaderH(el.offsetHeight);
     return () => ro.disconnect();
   }, []);
-
-  // Watch the real selector; the sticky stand-in appears only once it's gone.
-  // rootMargin's top offset matches the sticky bar so the swap happens exactly
-  // as the selector slides under it, not before.
-  useEffect(() => {
-    const el = selectorRef.current;
-    if (!el) return;
-    const obs = new IntersectionObserver(
-      ([entry]) => setSelectorVisible(entry.isIntersecting),
-      { rootMargin: `-${headerH + 48}px 0px 0px 0px`, threshold: 0 }
-    );
-    obs.observe(el);
-    return () => obs.disconnect();
-  }, [activeTab, headerH]);
 
   const handleAddMaster = async () => {
     if (!newLink.trim() || !newLabel.trim()) return;
@@ -294,7 +283,7 @@ export default function FinancePage() {
   const companyLabel = isConsolidated ? "ALL COMPANIES" : (sources.find((s) => s.id === selectedId)?.label ?? "");
   const statementLabel = isConsolidated
     ? "P&L & Balance Sheet"
-    : activeTab === "balance_sheet" ? "Balance Sheet" : activeTab === "profit_loss" ? "Profit & Loss" : activeTab === "cash_flow" ? "Cash Flow"
+    : activeTab === "highlights" ? "Highlights" : activeTab === "balance_sheet" ? "Balance Sheet" : activeTab === "profit_loss" ? "Profit & Loss" : activeTab === "cash_flow" ? "Cash Flow"
     : activeTab === "budget" ? "Budget" : activeTab === "unit_economics" ? "Unit Economics" : "Plant Operations";
   const onSheetsTab = activeTab === "sheets";
 
@@ -307,23 +296,15 @@ export default function FinancePage() {
     ...sources.map((s) => ({ value: s.id, label: s.label })),
   ];
 
-  // Fed to the views' sticky controls bar via context. null keeps the plain
-  // "View" label, so nothing changes until the real selector scrolls away.
-  const stickyCompanySelector = selectorVisible ? null : (
-    <Select
-      value={selectedId}
-      onChange={setSelectedId}
-      placeholder="Select a company…"
-      options={companyOptions}
-      className="min-w-[150px]"
-    />
-  );
+  // The selector is always visible in the sidebar, so the views' controls bar needs no stand-in for it.
+  const stickyCompanySelector = null;
 
   // The statement tabs are per-company, so they don't apply to the
   // consolidated view — which shows P&L and Balance Sheet together on one page.
   // Sheets stays reachable either way, being config rather than a company view.
   const TABS: [Tab, string][] = [
     ...(isConsolidated ? [] : ([
+      ["highlights", "Highlights"],
       ["balance_sheet", "Balance Sheet"],
       ["profit_loss", "P&L"],
       ["cash_flow", "Cash Flow"],
@@ -358,7 +339,7 @@ export default function FinancePage() {
             <p className="text-[11px] font-bold uppercase tracking-widest text-gray-500">
               {isConsolidated
                 ? "P&L · Budget · Sales · Balance Sheet · Working Capital · Ratios, every company side by side"
-                : "Balance Sheet · Profit & Loss · Cash Flow · Plant Operations · Budget · Unit Economics, per company"}
+                : "Highlights · Balance Sheet · Profit & Loss · Cash Flow · Plant Operations · Budget · Unit Economics, per company"}
             </p>
           </div>
         </div>
@@ -372,46 +353,46 @@ export default function FinancePage() {
             ))}
           </div>
         )}
-      </motion.div>
-
-      {/* Company selector (view) — hidden on the Sheets tab, which is config, not a company view */}
-      {!onSheetsTab && (
-        <div ref={selectorRef} className="no-print flex items-center justify-between flex-wrap gap-3">
-          <div className="flex items-center gap-2">
-            <Select
-              value={selectedId}
-              onChange={setSelectedId}
-              placeholder="Select a company…"
-              options={companyOptions}
-              className="min-w-[180px]"
-            />
-            {isAdmin && selectedId && !isConsolidated && (
-              <button onClick={handleRenameCompany} title="Rename company"
-                className="flex items-center gap-1.5 text-xs font-semibold text-gray-500 hover:text-gray-800 px-2 py-2 rounded-xl border border-gray-200 hover:border-gray-300 transition-all">
-                <Pencil size={13} />
-              </button>
-            )}
-            {isAdmin && selectedId && !isConsolidated && (
-              <button onClick={handleDeleteCompany}
-                className="flex items-center gap-1.5 text-xs font-semibold text-gray-500 hover:text-red-500 px-2 py-2 rounded-xl border border-gray-200 hover:border-red-200 transition-all">
-                <Trash2 size={13} />
-              </button>
-            )}
-          </div>
-          <div className="flex items-center gap-2">
+        {!onSheetsTab && (
+          <>
             <button onClick={() => { setRefreshNonce((n) => n + 1); loadSources(); }}
-              className="flex items-center gap-1.5 text-xs font-semibold text-gray-500 hover:text-orange-500 px-3 py-2 rounded-xl border border-gray-200 hover:border-orange-200 transition-all"
+              className="no-print flex items-center gap-1.5 text-xs font-semibold text-gray-500 hover:text-orange-500 px-3 py-2 rounded-xl border border-gray-200 hover:border-orange-200 transition-all"
               title="Re-fetch the latest finance data from the server">
               <RefreshCw size={13} /> Refresh
             </button>
             {selectedId && (
               <button onClick={() => window.print()}
-                className="flex items-center gap-1.5 text-xs font-semibold text-gray-600 hover:text-orange-500 px-3 py-2 rounded-xl border border-gray-200 hover:border-orange-200 transition-all">
+                className="no-print flex items-center gap-1.5 text-xs font-semibold text-gray-600 hover:text-orange-500 px-3 py-2 rounded-xl border border-gray-200 hover:border-orange-200 transition-all">
                 <Printer size={13} /> Print / PDF
               </button>
             )}
+          </>
+        )}
+      </motion.div>
+
+      {/* Company selector — in the sidebar under Finance; hidden on the Sheets tab, which is config, not a company view */}
+      {!onSheetsTab && companySlot && createPortal(
+        <div className="rounded-2xl bg-orange-50/60 border border-orange-100 p-3 flex flex-col gap-1.5">
+          <span className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Company</span>
+          <div className="flex items-center gap-1.5">
+            <div className="flex-1 min-w-0">
+              <Select value={selectedId} onChange={setSelectedId} placeholder="Select a company…" options={companyOptions} className="w-full min-w-0" />
+            </div>
+            {isAdmin && selectedId && !isConsolidated && (
+              <>
+                <button onClick={handleRenameCompany} title="Rename company" aria-label="Rename company"
+                  className="shrink-0 w-8 h-9 flex items-center justify-center text-gray-500 hover:text-gray-800 rounded-lg border border-orange-100 bg-white">
+                  <Pencil size={13} />
+                </button>
+                <button onClick={handleDeleteCompany} title="Delete company" aria-label="Delete company"
+                  className="shrink-0 w-8 h-9 flex items-center justify-center text-gray-500 hover:text-red-500 rounded-lg border border-orange-100 bg-white">
+                  <Trash2 size={13} />
+                </button>
+              </>
+            )}
           </div>
-        </div>
+        </div>,
+        companySlot,
       )}
 
       {/* Data Sources — Sheets tab (admin only) */}
@@ -572,6 +553,7 @@ export default function FinancePage() {
 
       <StickyLeadingContext.Provider value={{ leading: stickyCompanySelector, top: headerH + 8 }}>
         {isConsolidated && !onSheetsTab && <ConsolidatedView refreshNonce={refreshNonce} />}
+        {!isConsolidated && selectedId && activeTab === "highlights" && <CompanyHighlights sheetSourceId={selectedId} refreshNonce={refreshNonce} />}
         {!isConsolidated && selectedId && activeTab === "balance_sheet" && <BalanceSheetView sheetSourceId={selectedId} refreshNonce={refreshNonce} />}
         {!isConsolidated && selectedId && activeTab === "profit_loss" && <ProfitLossView sheetSourceId={selectedId} refreshNonce={refreshNonce} />}
         {!isConsolidated && selectedId && activeTab === "cash_flow" && <CashFlowView sheetSourceId={selectedId} refreshNonce={refreshNonce} />}

@@ -7,8 +7,8 @@
 // summarises. The change under a tile compares the SAME companies in both periods
 // (those with a figure in each), so a company that simply had not reported last
 // period cannot make the group look as if it grew.
-import { useMemo } from "react";
-import { BarChart, Bar, Cell, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie } from "recharts";
+import { useMemo, useState } from "react";
+import { BarChart, Bar, Cell, LabelList, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie } from "recharts";
 import { Card, EmptyState, bucketValue } from "../dashboardKit";
 import type { TrendView } from "../aggregate";
 import { AXIS_TEXT_COLOR, GRID_LINE_COLOR, formatCompact, formatINR } from "../format";
@@ -18,10 +18,11 @@ import { sumColumn, sumTogether, totalMargin } from "./totals";
 import { SERIES_COLORS } from "./TrendChart";
 import { slugOf } from "../budgetMath";
 import Sparkline from "../shared/Sparkline";
+import { nwcSeries } from "../nwc";
 import { labelsFor, labelsUpTo, sumByLabel, toMap } from "./trends";
 import { SUCCESS_COLOR, DANGER_COLOR, NEUTRAL_COLOR } from "../format";
 
-interface Props { companies: ConsolidatedCompany[]; view: TrendView; bucket: string; prevBucket: string | null }
+interface Props { companies: ConsolidatedCompany[]; view: TrendView; bucket: string; prevBucket: string | null; groupName?: string }
 
 const TOP_N = 10;
 const shortName = (c: ConsolidatedCompany) => c.short_label || c.label;
@@ -43,21 +44,29 @@ const BUDGET_LINES = [
 ] as const;
 
 const SPARK_POINTS = 7;
+const MONTHS_SHOWN = 12;
+const PERIOD_SHADES = ["#9DC1EE", "#7FAEE6", "#5F99DE", "#3F86D6", "#2a78d6", "#1F63B5", "#1A5399", "#2E6FB8", "#6BA2E0", "#4A8FDA", "#8DB8EA", "#2468C0"];
 
 /** A headline tile: the figure, its change on the previous period, and a sparkline of the recent periods. */
-function StatTile({ label, value, exact, delta, deltaUnit = "%", vs, accent, spark, badge }: {
+export function StatTile({ label, value, exact, delta, deltaUnit = "%", vs, accent, spark, badge, foot, compact = false, extras }: {
   label: string; value: string; exact?: string; delta: number | null; deltaUnit?: "%" | "pts"; vs: string | null;
   accent: string; spark: number[]; badge?: { text: string; bg: string; fg: string } | null;
+  /** A line under the figure, e.g. what period an accumulated figure covers. */
+  foot?: string;
+  /** A narrower tile, for seven in a row. */
+  compact?: boolean;
+  /** Extra figures listed under the main one, e.g. the balances a working-capital figure is made of. */
+  extras?: { label: string; value: string; exact?: string }[];
 }) {
   const up = delta != null && delta >= 0;
   return (
-    <div className="relative bg-white border border-[#EAE3D6] rounded-2xl p-4 overflow-hidden">
+    <div className={`relative bg-white border border-[#EAE3D6] rounded-2xl overflow-hidden ${compact ? "p-3" : "p-4"}`}>
       <div className="absolute top-0 left-0 w-full h-[3px]" style={{ background: accent }} />
       <div className="text-[10px] font-bold uppercase tracking-wider text-gray-500">{label}</div>
       <div className="flex items-end justify-between gap-2 mt-1">
         <div className="min-w-0">
           <div className="flex items-baseline gap-2 flex-wrap">
-            <span className="text-2xl font-bold text-gray-800 tracking-tight" title={exact}>{value}</span>
+            <span className={`${compact ? "text-xl" : "text-2xl"} font-bold text-gray-800 tracking-tight`} title={exact}>{value}</span>
             {badge && <span className="text-[11px] font-bold px-1.5 py-0.5 rounded-md" style={{ background: badge.bg, color: badge.fg }}>{badge.text}</span>}
           </div>
           {delta != null ? (
@@ -65,18 +74,37 @@ function StatTile({ label, value, exact, delta, deltaUnit = "%", vs, accent, spa
               {up ? "▲" : "▼"} {Math.abs(delta).toFixed(1)}{deltaUnit === "pts" ? " pts" : "%"}
               {vs && <span className="text-gray-500 font-medium"> · {vs}</span>}
             </div>
-          ) : <div className="text-[11px] text-gray-400 mt-0.5">no earlier period to compare</div>}
+          ) : foot ? null : <div className="text-[11px] text-gray-400 mt-0.5">no earlier period to compare</div>}
+          {foot && <div className="text-[11px] text-gray-500 mt-0.5">{foot}</div>}
         </div>
-        <div className="shrink-0 pb-1"><Sparkline values={spark} width={64} height={26} color={accent} /></div>
+        <div className="shrink-0 pb-1"><Sparkline values={spark} width={compact ? 44 : 64} height={compact ? 22 : 26} color={accent} /></div>
       </div>
+      {extras && extras.length > 0 && (
+        <dl className="mt-2.5 pt-2 border-t border-[#F3EEE4] flex flex-col gap-1">
+          {extras.map((x) => (
+            <div key={x.label} className="flex items-baseline justify-between gap-2 text-[11px]">
+              <dt className="text-gray-500">{x.label}</dt>
+              <dd className="font-semibold tabular-nums text-gray-800" title={x.exact}>{x.value}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
     </div>
   );
 }
 
-const pctOf = (v: number | null, base: number | null) => (v != null && base != null && base > 0 ? (v / base) * 100 : null);
+export const pctOf = (v: number | null, base: number | null) => (v != null && base != null && base > 0 ? (v / base) * 100 : null);
 
-export default function OverviewSection({ companies, view, bucket, prevBucket }: Props) {
+export default function OverviewSection({ companies, view, bucket, prevBucket, groupName = "The group" }: Props) {
   const eligible = useMemo(() => totalled(companies), [companies]);
+  // The Sales-to-PAT and Budget panels can be narrowed to one company; "" = all of them.
+  const [companyId, setCompanyId] = useState("");
+  // Each of these panels can be read as bars or as a pie / donut.
+  const [funnelView, setFunnelView] = useState<ChartKind>("bars");
+  const [shareView, setShareView] = useState<ChartKind>("bars");
+  const [nwcView, setNwcView] = useState<ChartKind>("bars");
+  // With a company picked, Share of Sales is that company period by period, and has its own month / quarter / year switch.
+  const [shareGrain, setShareGrain] = useState<TrendView>("monthly");
 
   const rows = useMemo(() => eligible.map((c) => {
     const at = (s: ConsolidatedCompany["pl"]["sales"], b: string | null, kind: "flow" | "stock" = "flow") =>
@@ -85,51 +113,60 @@ export default function OverviewSection({ companies, view, bucket, prevBucket }:
       c,
       sales: at(c.pl.sales, bucket), gross: at(c.pl.gross, bucket), pbitda: at(c.pl.pbitda, bucket), pat: at(c.pl.pat, bucket),
       pSales: at(c.pl.sales, prevBucket), pGross: at(c.pl.gross, prevBucket), pPbitda: at(c.pl.pbitda, prevBucket), pPat: at(c.pl.pat, prevBucket),
-      nwc: at(c.wc.nwc, bucket, "stock"), pNwc: at(c.wc.nwc, prevBucket, "stock"),
+      cash: at(c.wc.cash, bucket, "stock"), inventory: at(c.wc.inventory, bucket, "stock"), debtors: at(c.wc.debtors, bucket, "stock"),
+      cashCredit: at(c.wc.cash_credit_used, bucket, "stock"),
+      ca: at(c.wc.current_assets, bucket, "stock"), creditors: at(c.wc.creditors, bucket, "stock"), cl: at(c.wc.current_liabilities, bucket, "stock"),
+      nwc: at(nwcSeries(c.wc), bucket, "stock"), pNwc: at(nwcSeries(c.wc), prevBucket, "stock"),
     };
   }), [eligible, view, bucket, prevBucket]);
 
-  const sales = sumColumn(rows.map((r) => r.sales));
-  const gross = sumColumn(rows.map((r) => r.gross));
-  const pbitda = sumColumn(rows.map((r) => r.pbitda));
-  const pat = sumColumn(rows.map((r) => r.pat));
-  const nwc = sumColumn(rows.map((r) => r.nwc));
-  const margin = totalMargin(rows.map((r) => ({ sales: r.sales, pat: r.pat })));
+  // One company picker drives the tiles, the Sales-to-PAT panel and the budget panel.
+  const picked = companyId ? rows.find((r) => r.c.id === companyId) ?? null : null;
+  const scopeRows = picked ? [picked] : rows;
+  const scopeName = picked ? picked.c.label : groupName;
+  const scoped = useMemo(() => (picked ? [picked.c] : eligible), [picked, eligible]);
+
+  const sales = sumColumn(scopeRows.map((r) => r.sales));
+  const gross = sumColumn(scopeRows.map((r) => r.gross));
+  const pbitda = sumColumn(scopeRows.map((r) => r.pbitda));
+  const pat = sumColumn(scopeRows.map((r) => r.pat));
+  const nwc = sumColumn(scopeRows.map((r) => r.nwc));
+  const margin = totalMargin(scopeRows.map((r) => ({ sales: r.sales, pat: r.pat })));
   const band = classifyMargin(margin);
 
   // Margin change in percentage points, over the companies that report both figures in both periods.
   const prevMargin = (() => {
-    const t = sumTogether(rows.map((r) => [r.pSales, r.pPat]));
+    const t = sumTogether(scopeRows.map((r) => [r.pSales, r.pPat]));
     return netPatMargin(t.values[0], t.values[1]);
   })();
   const marginPp = margin != null && prevMargin != null ? (margin - prevMargin) * 100 : null;
 
   const vs = prevBucket ? `vs ${prevBucket}` : null;
   const change = (cur: "sales" | "gross" | "pbitda" | "pat" | "nwc", prev: "pSales" | "pGross" | "pPbitda" | "pPat" | "pNwc") =>
-    pairedChange(rows.map((r) => ({ cur: r[cur], prev: r[prev] })));
+    pairedChange(scopeRows.map((r) => ({ cur: r[cur], prev: r[prev] })));
 
   // The last few periods of each group total, for the sparklines — up to the picked period only.
   const sparks = useMemo(() => {
-    const labels = labelsUpTo(labelsFor(eligible.map((c) => c.pl.sales), "flow", view), bucket);
+    const labels = labelsUpTo(labelsFor(scoped.map((c) => c.pl.sales), "flow", view), bucket);
     const line = (pick: (c: ConsolidatedCompany) => ConsolidatedCompany["pl"]["sales"]) => {
-      const pts = sumByLabel(labels, eligible.map((c) => toMap(pick(c), "flow", view)));
+      const pts = sumByLabel(labels, scoped.map((c) => toMap(pick(c), "flow", view)));
       return labels.map((l) => pts.get(l)?.value).filter((v): v is number => v != null).slice(-SPARK_POINTS);
     };
-    const salesMaps = eligible.map((c) => toMap(c.pl.sales, "flow", view));
-    const patMaps = eligible.map((c) => toMap(c.pl.pat, "flow", view));
+    const salesMaps = scoped.map((c) => toMap(c.pl.sales, "flow", view));
+    const patMaps = scoped.map((c) => toMap(c.pl.pat, "flow", view));
     const marginLine = labels.map((l) => {
-      const t = sumTogether(eligible.map((_, i) => [salesMaps[i].get(l), patMaps[i].get(l)]));
+      const t = sumTogether(scoped.map((_, i) => [salesMaps[i].get(l), patMaps[i].get(l)]));
       const m = netPatMargin(t.values[0], t.values[1]);
       return m == null ? null : m * 100;
     }).filter((v): v is number => v != null).slice(-SPARK_POINTS);
-    const nwcLabels = labelsUpTo(labelsFor(eligible.map((c) => c.wc.nwc), "stock", view), bucket);
-    const nwcPts = sumByLabel(nwcLabels, eligible.map((c) => toMap(c.wc.nwc, "stock", view)));
+    const nwcLabels = labelsUpTo(labelsFor(scoped.map((c) => nwcSeries(c.wc)), "stock", view), bucket);
+    const nwcPts = sumByLabel(nwcLabels, scoped.map((c) => toMap(nwcSeries(c.wc), "stock", view)));
     return {
       sales: line((c) => c.pl.sales), gross: line((c) => c.pl.gross), pbitda: line((c) => c.pl.pbitda), pat: line((c) => c.pl.pat),
       margin: marginLine,
       nwc: nwcLabels.map((l) => nwcPts.get(l)?.value).filter((v): v is number => v != null).slice(-SPARK_POINTS),
     };
-  }, [eligible, view, bucket]);
+  }, [scoped, view, bucket]);
 
   // Who is carrying the group: the biggest companies by Sales this period.
   const ranked = useMemo(() => rows
@@ -146,34 +183,103 @@ export default function OverviewSection({ companies, view, bucket, prevBucket }:
   }, [ranked]);
 
   // How profit builds down from Sales: each step's size and its share of Sales.
+  const fSales = sumColumn(scopeRows.map((r) => r.sales)).value;
   const funnel = [
-    { label: "Net Sales", value: sales.value, fill: SERIES_COLORS[0] },
-    { label: "Gross Margin", value: gross.value, fill: SERIES_COLORS[2] },
-    { label: "PBITDA", value: pbitda.value, fill: SERIES_COLORS[3] },
-    { label: "PAT", value: pat.value, fill: SERIES_COLORS[1] },
+    { label: "Net Sales", value: fSales, fill: SERIES_COLORS[0] },
+    { label: "Gross Margin", value: sumColumn(scopeRows.map((r) => r.gross)).value, fill: SERIES_COLORS[2] },
+    { label: "PBITDA", value: sumColumn(scopeRows.map((r) => r.pbitda)).value, fill: SERIES_COLORS[3] },
+    { label: "PAT", value: sumColumn(scopeRows.map((r) => r.pat)).value, fill: SERIES_COLORS[1] },
   ];
+
+  // The same Sales, cut into where each rupee goes: what it costs to make, to run, to finance and tax, and what is kept.
   const funnelMax = Math.max(1, ...funnel.map((f) => Math.abs(f.value ?? 0)));
+  const flowPie = (() => {
+    const [S, G, P, T] = funnel.map((f) => f.value);
+    if (S == null || G == null || P == null || T == null || S <= 0) return [];
+    return [
+      { name: "Cost of sales", full: "Cost of sales (Sales − Gross Margin)", value: S - G, fill: "#B8B2A6" },
+      { name: "Operating costs", full: "Operating costs (Gross Margin − PBITDA)", value: G - P, fill: SERIES_COLORS[3] },
+      { name: "Interest, dep. & tax", full: "Below PBITDA (PBITDA − PAT)", value: P - T, fill: SERIES_COLORS[6] },
+      { name: "PAT kept", full: "PAT — kept as profit", value: T, fill: SERIES_COLORS[1] },
+    ].filter((d) => d.value > 0);
+  })();
+
+  // Working capital of the picked scope: what is owned, what is owed, and the difference.
+  const wcSum = (pick: (r: (typeof rows)[number]) => number | null) => sumColumn(scopeRows.map(pick)).value;
+  const wcCash = wcSum((r) => r.cash), wcInv = wcSum((r) => r.inventory), wcDeb = wcSum((r) => r.debtors);
+  const wcCa = wcSum((r) => r.ca), wcCred = wcSum((r) => r.creditors), wcCl = wcSum((r) => r.cl);
+  const wcCashCredit = wcSum((r) => r.cashCredit);
+  // The figures the card shows: what is owned, what is owed, the difference, and the bank limit drawn.
+  // Net working capital is Current assets − Current liabilities.
+  const wcNet = wcCa != null && wcCl != null ? wcCa - wcCl : null;
+  const wcBars = [
+    { name: "Net working capital", value: wcNet, fill: SERIES_COLORS[6] },
+    { name: "Current assets", value: wcCa, fill: "#1F4E8C" },
+    { name: "Current liabilities", value: wcCl, fill: "#8C2A2A" },
+    { name: "Cash credit used", value: wcCashCredit, fill: "#8B8F97" },
+  ].filter((d): d is { name: string; value: number; fill: string } => d.value != null);
+  // The pie is those two, and the centre is their difference.
+  const wcPie = wcCa != null && wcCl != null ? [
+    { name: "Current assets", full: "Current assets — what is owned", value: Math.max(0, wcCa), fill: "#1F4E8C" },
+    { name: "Current liabilities", full: "Current liabilities — what is owed", value: Math.max(0, wcCl), fill: "#8C2A2A" },
+  ].filter((d) => d.value > 0) : [];
+  const shareBars = share.map((d) => ({ name: d.name, value: d.value, fill: d.fill }));
+
+  // With one company picked there is nothing to split it between, so the panel shows that company's Sales period by period.
+  const periodSales = (() => {
+    if (!picked) return [];
+    const m = toMap(picked.c.pl.sales, "flow", shareGrain);
+    const labels = labelsUpTo(labelsFor([picked.c.pl.sales], "flow", shareGrain), bucket).slice(-MONTHS_SHOWN);
+    const last = labels[labels.length - 1];
+    // The last period shown is the one the page is on (or the latest before it), so that is the one highlighted.
+    return labels.flatMap((l) => {
+      const v = m.get(l);
+      return v == null ? [] : [{ key: l, name: l, full: l, value: v, fill: l === last ? SERIES_COLORS[1] : SERIES_COLORS[0] }];
+    });
+  })();
+  const periodTotal = periodSales.reduce((t, d) => t + Math.max(0, d.value), 0);
+  const periodWord = shareGrain === "monthly" ? "month" : shareGrain === "quarterly" ? "quarter" : "year";
+  const lastPeriod = periodSales.length ? periodSales[periodSales.length - 1].name : "";
+
 
   // Budget achievement for the period — over the companies that have BOTH a plan and an actual.
   const budget = useMemo(() => BUDGET_LINES.map((m) => {
-    const pairs = eligible.map((c) => {
+    const pairs = (picked ? [picked.c] : eligible).map((c) => {
       const li = c.budget?.lines.find((l) => (m.slugs as readonly string[]).includes(slugOf(l.line_key)));
       return [li ? bucketValue(li.series, "flow", view, bucket) : null,
         li ? bucketValue(c.budget!.actuals[li.line_key]?.series ?? [], "flow", view, bucket) : null];
     });
     const t = sumTogether(pairs);
     return { ...m, plan: t.values[0] ?? null, actual: t.values[1] ?? null, n: t.n };
-  }), [eligible, view, bucket]);
+  }), [eligible, view, bucket, picked]);
+
+  // Every company's own line of the story, biggest first: how much of the group's Sales it is, what it keeps
+  // at each step, whether it is on budget — the four panels above, one row per company.
+  const breakdown = useMemo(() => [...rows]
+    .sort((a, b) => (b.sales ?? -Infinity) - (a.sales ?? -Infinity))
+    .map((r) => {
+      const m = netPatMargin(r.sales, r.pat);
+      const li = r.c.budget?.lines.find((l) => (BUDGET_LINES[0].slugs as readonly string[]).includes(slugOf(l.line_key)));
+      const plan = li ? bucketValue(li.series, "flow", view, bucket) : null;
+      const act = li ? bucketValue(r.c.budget!.actuals[li.line_key]?.series ?? [], "flow", view, bucket) : null;
+      return {
+        id: r.c.id, name: shortName(r.c), full: r.c.label, sales: r.sales, pat: r.pat,
+        share: r.sales != null && r.sales > 0 && salesTotal > 0 ? (r.sales / salesTotal) * 100 : null,
+        grossPct: pctOf(r.gross, r.sales), pbitdaPct: pctOf(r.pbitda, r.sales),
+        margin: m, band: classifyMargin(m),
+        budgetPct: plan != null && act != null && plan > 0 ? (act / plan) * 100 : null,
+      };
+    }), [rows, view, bucket, salesTotal]);
 
   // How the companies sit against the PAT-margin bands the page classifies by.
   const bandMix = useMemo(() => {
-    const counts = new Map<string, number>(MARGIN_BANDS.map((b) => [b.key, 0]));
+    const names = new Map<string, { name: string; full: string }[]>(MARGIN_BANDS.map((b) => [b.key, []]));
     let classified = 0;
     for (const r of rows) {
       const b = classifyMargin(netPatMargin(r.sales, r.pat));
-      if (b) { counts.set(b.key, (counts.get(b.key) ?? 0) + 1); classified++; }
+      if (b) { names.get(b.key)!.push({ name: shortName(r.c), full: r.c.label }); classified++; }
     }
-    return { classified, bands: MARGIN_BANDS.map((b) => ({ ...b, count: counts.get(b.key) ?? 0 })) };
+    return { classified, bands: MARGIN_BANDS.map((b) => ({ ...b, count: names.get(b.key)!.length, members: names.get(b.key)! })) };
   }, [rows]);
 
   // Things worth a look this period, worst first.
@@ -216,21 +322,23 @@ export default function OverviewSection({ companies, view, bucket, prevBucket }:
       </div>
     );
   };
-  const pieTip = (p: { active?: boolean; payload?: { payload: (typeof share)[number] }[] }) => {
-    const d = p.active ? p.payload?.[0]?.payload : null;
-    if (!d) return null;
-    return (
-      <div className="bg-white border border-[#EAE3D6] rounded-xl shadow-lg px-3 py-2 text-[12px] max-w-[260px]">
-        <div className="font-bold text-gray-800">{d.full}</div>
-        <div className="tabular-nums text-gray-600">{formatINR(d.value)} · {salesTotal > 0 ? ((d.value / salesTotal) * 100).toFixed(1) : "—"}%</div>
-      </div>
-    );
-  };
+  const picker = (
+    <select value={picked ? companyId : ""} onChange={(e) => setCompanyId(e.target.value)} aria-label="Company"
+      className="no-print text-[11px] font-semibold text-gray-700 bg-white border border-[#EAE3D6] rounded-lg px-2 py-1.5 max-w-[16rem]">
+      <option value="">All companies</option>
+      {rows.map((r) => <option key={r.c.id} value={r.c.id}>{r.c.label}</option>)}
+    </select>
+  );
   const chip = (v: number | null, color: string, fg: string) =>
     (v == null ? null : { text: `${v.toFixed(1)}%`, bg: color, fg });
 
   return (
     <div className="flex flex-col gap-4">
+      <div className="flex items-center gap-2 flex-wrap">
+        <span className="text-[11px] font-bold uppercase tracking-wider text-gray-500">Figures for</span>
+        {picker}
+        {picked && <span className="text-[11px] text-gray-500">The tiles, Sales to PAT and Budget show this company; Share of Sales and the breakdown stay group-wide.</span>}
+      </div>
       {/* Headline tiles */}
       <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3">
         <StatTile label="Net Sales" value={fmtMoney(sales.value)} exact={sales.value != null ? formatINR(sales.value) : undefined}
@@ -250,66 +358,75 @@ export default function OverviewSection({ companies, view, bucket, prevBucket }:
           delta={change("nwc", "pNwc")} vs={vs} accent={SERIES_COLORS[6]} spark={sparks.nwc} />
       </div>
       <p className="text-[11px] text-gray-500 -mt-1">
-        Group totals for <b>{bucket || "the period"}</b> over the {sales.n} of {rows.length} companies that reported Sales; roll-ups are left out.
+        {scopeName}{picked ? "" : " totals"} for <b>{bucket || "the period"}</b>{picked ? "." : <> over the {sales.n} of {rows.length} companies that reported Sales; roll-ups are left out.</>}
         The small chip is the share of Sales. Each change compares the same companies in both periods; the line shows the last {SPARK_POINTS} periods.
         Net Working Capital is the position at the period's close.
       </p>
 
-      {/* Profit build-down | share of sales | budget */}
+      {/* Profit build-down | share of sales | net working capital */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        <Card title="From Sales to PAT" note="Each step of the group's profit, and what share of Sales it keeps.">
-          <div className="flex flex-col gap-3 mt-2">
-            {funnel.map((f) => {
-              const pct = pctOf(f.value, sales.value);
-              return (
-                <div key={f.label}>
-                  <div className="flex items-baseline justify-between text-[12px] mb-1">
-                    <span className="font-semibold text-gray-700">{f.label}</span>
-                    <span className="tabular-nums text-gray-800">
-                      <b>{fmtMoney(f.value)}</b>{pct != null && f.label !== "Net Sales" && <span className="text-gray-500"> · {pct.toFixed(1)}%</span>}
-                    </span>
+        <Card title="From Sales to PAT" right={<ChartToggle value={funnelView} onChange={setFunnelView} />}
+          note={funnelView === "bars" ? `Each step of ${scopeName}'s profit, and what share of Sales it keeps.` : `Where each rupee of ${scopeName}'s Sales goes.`}>
+          {funnelView === "pie" ? (
+            flowPie.length === 0 ? <EmptyState>Not enough figures to split Sales.</EmptyState>
+              : <MiniDonut data={flowPie} centerLabel="Sales" centerValue={fmtMoney(fSales)} total={fSales ?? 0} />
+          ) : (
+            <div className="flex flex-col gap-3 mt-2">
+              {funnel.map((f) => {
+                const pct = pctOf(f.value, fSales);
+                return (
+                  <div key={f.label}>
+                    <div className="flex items-baseline justify-between text-[12px] mb-1">
+                      <span className="font-semibold text-gray-700">{f.label}</span>
+                      <span className="tabular-nums text-gray-800">
+                        <b>{fmtMoney(f.value)}</b>{pct != null && f.label !== "Net Sales" && <span className="text-gray-500"> · {pct.toFixed(1)}%</span>}
+                      </span>
+                    </div>
+                    <div className="h-3 bg-gray-100 rounded-full overflow-hidden">
+                      <div className="h-full rounded-full"
+                        style={{ width: `${Math.min(100, (Math.abs(f.value ?? 0) / funnelMax) * 100)}%`, background: (f.value ?? 0) < 0 ? DANGER_COLOR : f.fill }} />
+                    </div>
                   </div>
-                  <div className="h-3 bg-gray-100 rounded-full overflow-hidden">
-                    <div className="h-full rounded-full"
-                      style={{ width: `${Math.min(100, (Math.abs(f.value ?? 0) / funnelMax) * 100)}%`, background: (f.value ?? 0) < 0 ? DANGER_COLOR : f.fill }} />
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </Card>
-
-        <Card title="Share of Sales" note={`How ${bucket || "the period"}'s Sales splits across companies.`}>
-          {share.length === 0 ? <EmptyState>No Sales reported for this period.</EmptyState> : (
-            <div className="flex items-center gap-3">
-              <div className="relative shrink-0" style={{ width: 150, height: 150 }}>
-                <ResponsiveContainer width="100%" height="100%">
-                  <PieChart>
-                    <Pie data={share} dataKey="value" nameKey="name" innerRadius={44} outerRadius={70} paddingAngle={2} stroke="none" isAnimationActive={false}>
-                      {share.map((d, i) => <Cell key={i} fill={d.fill} />)}
-                    </Pie>
-                    <Tooltip content={pieTip as never} />
-                  </PieChart>
-                </ResponsiveContainer>
-                <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
-                  <span className="text-[10px] uppercase tracking-wider text-gray-500 font-bold">Sales</span>
-                  <span className="text-[13px] font-bold text-gray-800">{fmtMoney(sales.value)}</span>
-                </div>
-              </div>
-              <ul className="flex-1 min-w-0 flex flex-col gap-1">
-                {share.map((d) => (
-                  <li key={d.name} className="flex items-center gap-2 text-[11px]" title={d.full}>
-                    <span className="w-2.5 h-2.5 rounded-sm shrink-0" style={{ background: d.fill }} />
-                    <span className="truncate text-gray-700">{d.name}</span>
-                    <span className="ml-auto tabular-nums font-semibold text-gray-800">{salesTotal > 0 ? ((d.value / salesTotal) * 100).toFixed(0) : "—"}%</span>
-                  </li>
-                ))}
-              </ul>
+                );
+              })}
             </div>
           )}
         </Card>
 
-        <Card title="Budget achievement" note={`Actual against plan for ${bucket || "the period"}, over the companies that have both.`}>
+        <Card title={picked ? `Share of Sales ${periodWord}wise` : "Share of Sales"} right={<div className="flex items-center gap-1.5 flex-wrap justify-end">{picked && <GrainToggle value={shareGrain} onChange={setShareGrain} />}<ChartToggle value={shareView} onChange={setShareView} /></div>}
+          note={picked ? `${picked.c.label}'s Sales for the last ${periodSales.length} ${periodWord}s up to ${bucket || "the period"}; ${lastPeriod} is highlighted.`
+            : `How ${bucket || "the period"}'s Sales splits across ${groupName} companies.`}>
+          {picked ? (
+            periodSales.length === 0 ? <EmptyState>No Sales reported for this company.</EmptyState> : shareView === "bars" ? (
+              <MiniBars data={periodSales} />
+            ) : (
+              <MiniDonut data={periodSales.map((d, i) => ({ ...d, fill: d.name === lastPeriod ? SERIES_COLORS[1] : PERIOD_SHADES[i % PERIOD_SHADES.length] }))}
+                centerLabel={`${periodSales.length} ${periodWord}s`} centerValue={fmtMoney(periodTotal)} total={periodTotal}
+                legend={[...periodSales].reverse().map((d, ri) => ({ ...d, fill: d.name === lastPeriod ? SERIES_COLORS[1] : PERIOD_SHADES[(periodSales.length - 1 - ri) % PERIOD_SHADES.length] }))} />
+            )
+          ) : share.length === 0 ? <EmptyState>No Sales reported for this period.</EmptyState> : shareView === "bars" ? (
+            <MiniBars data={shareBars} />
+          ) : (
+            <MiniDonut data={share} centerLabel="Sales" centerValue={fmtMoney(sales.value)} total={salesTotal}
+              legend={ranked.map((r, i) => ({ key: r.c.id, name: shortName(r.c), full: r.c.label, value: r.sales as number, fill: i < 6 ? SERIES_COLORS[i] : "#B8B2A6" }))} />
+          )}
+        </Card>
+
+        <Card title="Net working capital" right={<ChartToggle value={nwcView} onChange={setNwcView} />}
+          note={nwcView === "bars" ? `${scopeName}'s current assets against its current liabilities at the close of ${bucket || "the period"}, the difference (net working capital), and the bank limit drawn (cash credit).` : `Net working capital = Current assets − Current liabilities, for ${scopeName} at the close of ${bucket || "the period"}.`}>
+          {nwcView === "bars" ? (
+            wcBars.length === 0 ? <EmptyState>No working-capital figures for this period.</EmptyState> : <MiniBars data={wcBars} />
+          ) : (
+            wcPie.length === 0 ? <EmptyState>No current-asset or current-liability figures for this period.</EmptyState>
+              : <MiniDonut data={wcPie} centerLabel="Net working capital" centerValue={fmtMoney(wcNet)} total={wcPie.reduce((t, d) => t + d.value, 0)} />
+          )}
+        </Card>
+      </div>
+
+      {/* Budget */}
+      <div className="grid grid-cols-1 gap-4">
+        <Card title="Budget achievement"
+          note={picked ? `${picked.c.label}'s actual against plan for ${bucket || "the period"}.` : `Actual against plan for ${bucket || "the period"}, over the companies that have both.`}>
           <div className="flex flex-col gap-3 mt-2">
             {budget.map((b) => {
               const pct = b.plan != null && b.actual != null && b.plan > 0 ? (b.actual / b.plan) * 100 : null;
@@ -329,10 +446,69 @@ export default function OverviewSection({ companies, view, bucket, prevBucket }:
                 </div>
               );
             })}
-            <p className="text-[11px] text-gray-500">{budget[0].n > 0 ? `${budget[0].n} companies have a Revenue budget and actual.` : "No company has a budget for this period."}</p>
+            <p className="text-[11px] text-gray-500">{budget[0].n > 0 ? (picked ? "Revenue budget and actual are both in this company's sheet." : `${budget[0].n} companies have a Revenue budget and actual.`) : (picked ? "This company has no budget for this period." : "No company has a budget for this period.")}</p>
           </div>
         </Card>
+
       </div>
+
+      {/* One row per company: the four panels above, company by company */}
+      <Card title="Breakdown by company" note={`Each company's ${bucket || "period"} on one line — its share of Sales, what it keeps at each step, its margin band and whether Revenue is on budget.`}>
+        <div className="overflow-x-auto -mx-1">
+          <table className="w-full min-w-[820px]">
+            <thead>
+              <tr className="border-b border-[#EAE3D6] bg-[#FAF7F1] text-[10px] font-bold uppercase tracking-wider text-gray-500">
+                <th className="px-3 py-2 text-left">Company</th>
+                <th className="px-3 py-2 text-right">Sales</th>
+                <th className="px-3 py-2 text-left w-[160px]">Share of Sales</th>
+                <th className="px-3 py-2 text-right">Gross %</th>
+                <th className="px-3 py-2 text-right">PBITDA %</th>
+                <th className="px-3 py-2 text-right">PAT</th>
+                <th className="px-3 py-2 text-center">PAT margin</th>
+                <th className="px-3 py-2 text-left w-[150px]">Revenue vs budget</th>
+              </tr>
+            </thead>
+            <tbody>
+              {breakdown.map((r, i) => {
+                const bc = r.budgetPct == null ? "#9CA3AF" : r.budgetPct >= 100 ? SUCCESS_COLOR : r.budgetPct >= 90 ? "#B08400" : DANGER_COLOR;
+                return (
+                  <tr key={r.id} className={`border-b border-[#F3EEE4] ${i % 2 ? "bg-[#FCFBF8]" : ""}`}>
+                    <td className="px-3 py-2 text-[12px] font-semibold text-gray-800" title={r.full}>{r.name}</td>
+                    <td className="px-3 py-2 text-right text-[12px] font-semibold tabular-nums text-gray-800" title={r.sales != null ? formatINR(r.sales) : undefined}>{fmtMoney(r.sales)}</td>
+                    <td className="px-3 py-2">
+                      {r.share == null ? <span className="text-gray-400 text-[11px]">—</span> : (
+                        <div className="flex items-center gap-2">
+                          <div className="flex-1 h-2 bg-gray-100 rounded-full overflow-hidden"><div className="h-full rounded-full" style={{ width: `${Math.min(100, r.share)}%`, background: SERIES_COLORS[0] }} /></div>
+                          <span className="w-10 text-right text-[11px] tabular-nums text-gray-700">{r.share.toFixed(1)}%</span>
+                        </div>
+                      )}
+                    </td>
+                    <td className="px-3 py-2 text-right text-[12px] tabular-nums text-gray-700">{r.grossPct == null ? "—" : `${r.grossPct.toFixed(1)}%`}</td>
+                    <td className="px-3 py-2 text-right text-[12px] tabular-nums text-gray-700">{r.pbitdaPct == null ? "—" : `${r.pbitdaPct.toFixed(1)}%`}</td>
+                    <td className="px-3 py-2 text-right text-[12px] font-semibold tabular-nums" style={{ color: r.pat == null ? "#9CA3AF" : r.pat >= 0 ? "#1F2937" : DANGER_COLOR }}>{fmtMoney(r.pat)}</td>
+                    <td className="px-3 py-2 text-center whitespace-nowrap">
+                      {r.band && r.margin != null ? (
+                        <span className="inline-flex items-center gap-1.5">
+                          <span className="text-[12px] font-bold tabular-nums text-gray-800">{(r.margin * 100).toFixed(1)}%</span>
+                          <span className="text-[10px] font-bold rounded px-1.5 py-0.5" style={{ background: r.band.bg, color: r.band.fg }}>{r.band.label}</span>
+                        </span>
+                      ) : <span className="text-gray-400 text-[11px]">—</span>}
+                    </td>
+                    <td className="px-3 py-2">
+                      {r.budgetPct == null ? <span className="text-gray-400 text-[11px]">no budget</span> : (
+                        <div className="flex items-center gap-2">
+                          <div className="flex-1 h-2 bg-gray-100 rounded-full overflow-hidden"><div className="h-full rounded-full" style={{ width: `${Math.min(100, r.budgetPct)}%`, background: bc }} /></div>
+                          <span className="w-9 text-right text-[11px] font-bold tabular-nums" style={{ color: bc }}>{r.budgetPct.toFixed(0)}%</span>
+                        </div>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </Card>
 
       {/* Leaders | needs attention + margin bands */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
@@ -377,11 +553,18 @@ export default function OverviewSection({ companies, view, bucket, prevBucket }:
             {bandMix.classified === 0 ? <EmptyState>Nothing to classify yet.</EmptyState> : (
               <div className="flex flex-col gap-2 mt-1">
                 {bandMix.bands.map((b) => (
-                  <div key={b.key} className="flex items-center gap-2">
+                  <div key={b.key} className="flex items-start gap-2">
                     <span className="w-[72px] shrink-0 text-[11px] font-bold rounded-md px-1.5 py-0.5 text-center"
                       style={{ background: b.bg, color: b.fg }} title={b.range}>{b.label}</span>
-                    <div className="flex-1 h-3 bg-gray-100 rounded-full overflow-hidden">
-                      <div className="h-full rounded-full" style={{ width: `${(b.count / bandMix.classified) * 100}%`, background: b.bg }} />
+                    <div className="flex-1 min-w-0">
+                      <div className="h-3 bg-gray-100 rounded-full overflow-hidden">
+                        <div className="h-full rounded-full" style={{ width: `${(b.count / bandMix.classified) * 100}%`, background: b.bg }} />
+                      </div>
+                      {b.members.length > 0 && (
+                        <div className="mt-1 flex flex-wrap gap-x-2 gap-y-0.5 text-[10px] text-gray-600 leading-tight">
+                          {b.members.map((m) => <span key={m.full} title={m.full}>{m.name}</span>)}
+                        </div>
+                      )}
                     </div>
                     <span className="w-6 text-right text-[12px] font-semibold tabular-nums text-gray-700">{b.count}</span>
                   </div>
@@ -391,6 +574,112 @@ export default function OverviewSection({ companies, view, bucket, prevBucket }:
           </Card>
         </div>
       </div>
+    </div>
+  );
+}
+
+type ChartKind = "bars" | "pie";
+
+function ChartToggle({ value, onChange }: { value: ChartKind; onChange: (v: ChartKind) => void }) {
+  return (
+    <div className="no-print inline-flex bg-gray-100 rounded-lg p-0.5" role="group" aria-label="Chart type">
+      {(["bars", "pie"] as ChartKind[]).map((k) => (
+        <button key={k} type="button" onClick={() => onChange(k)} aria-pressed={value === k}
+          className={`text-[11px] font-semibold px-2.5 py-1 rounded-md transition-all ${value === k ? "bg-white text-gray-800 shadow-sm" : "text-gray-500"}`}>
+          {k === "bars" ? "Bars" : "Pie"}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** Horizontal bars, one per row, each labelled with its amount. */
+function MiniBars({ data }: { data: { name: string; value: number; fill: string }[] }) {
+  return (
+    <div style={{ height: Math.max(170, data.length * 30 + 10) }} className="mt-1">
+      <ResponsiveContainer width="100%" height="100%">
+        <BarChart data={data} layout="vertical" margin={{ top: 2, right: 60, left: 0, bottom: 2 }}>
+          <CartesianGrid stroke={GRID_LINE_COLOR} horizontal={false} />
+          <XAxis type="number" hide />
+          <YAxis type="category" dataKey="name" width={100} tick={{ fontSize: 11, fill: AXIS_TEXT_COLOR }} tickLine={false} axisLine={false} interval={0} />
+          <Tooltip formatter={(v: unknown) => [typeof v === "number" ? formatINR(v) : "—", "Amount"]} cursor={{ fill: "#00000008" }}
+            wrapperStyle={{ zIndex: 50, outline: "none" }} contentStyle={{ fontSize: 12, borderRadius: 10, border: "1px solid #EAE3D6" }} />
+          <Bar dataKey="value" radius={[0, 4, 4, 0]} barSize={16} isAnimationActive={false}>
+            {data.map((d) => <Cell key={d.name} fill={d.value < 0 ? DANGER_COLOR : d.fill} />)}
+            <LabelList dataKey="value" content={barLabel as never} />
+          </Bar>
+        </BarChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
+
+/** A bar's amount, always to the right of the bar's far end — so a negative bar (which grows left from zero) never writes over the row names. */
+function barLabel(p: { x?: number; y?: number; width?: number; height?: number; value?: number }) {
+  if (p.value == null || p.x == null || p.y == null || p.width == null || p.height == null) return null;
+  const end = Math.max(p.x, p.x + p.width);
+  return (
+    <text x={end + 5} y={p.y + p.height / 2} dominantBaseline="middle" fontSize={11} fontWeight={700} fill="#374151">{fmtMoney(p.value)}</text>
+  );
+}
+
+/** A donut with its centre label and a legend giving each slice's amount and share. */
+function MiniDonut({ data, centerLabel, centerValue, total, legend }: {
+  data: { name: string; full: string; value: number; fill: string }[];
+  centerLabel: string; centerValue: string; total: number;
+  legend?: { key: string; name: string; full: string; value: number; fill: string }[];
+}) {
+  const rowsList = legend ?? data.map((d) => ({ key: d.name, ...d }));
+  const tip = (p: { active?: boolean; payload?: { payload: (typeof data)[number] }[] }) => {
+    const d = p.active ? p.payload?.[0]?.payload : null;
+    if (!d) return null;
+    return (
+      <div className="bg-white border border-[#EAE3D6] rounded-xl shadow-lg px-3 py-2 text-[12px] w-max max-w-[240px] relative z-50">
+        <div className="font-bold text-gray-800">{d.full}</div>
+        <div className="tabular-nums text-gray-600">{formatINR(d.value)} · {total > 0 ? ((d.value / total) * 100).toFixed(1) : "—"}%</div>
+      </div>
+    );
+  };
+  return (
+    <div className="flex items-center gap-3 mt-1">
+      <div className="relative shrink-0" style={{ width: 130, height: 130 }}>
+        <ResponsiveContainer width="100%" height="100%">
+          <PieChart>
+            <Pie data={data} dataKey="value" nameKey="name" innerRadius={38} outerRadius={61} paddingAngle={2} stroke="none" isAnimationActive={false}>
+              {data.map((d, i) => <Cell key={i} fill={d.fill} />)}
+            </Pie>
+            <Tooltip content={tip as never} wrapperStyle={{ zIndex: 50, outline: "none" }} allowEscapeViewBox={{ x: true, y: true }} />
+          </PieChart>
+        </ResponsiveContainer>
+        <div className="absolute inset-0 z-0 flex flex-col items-center justify-center pointer-events-none text-center px-4">
+          <span className="text-[10px] uppercase tracking-wider text-gray-500 font-bold leading-tight">{centerLabel}</span>
+          <span className="text-[13px] font-bold text-gray-800">{centerValue}</span>
+        </div>
+      </div>
+      <ul className="flex-1 min-w-0 flex flex-col gap-1.5 max-h-[150px] overflow-y-auto pr-1">
+        {rowsList.map((r) => (
+          <li key={r.key} className="flex items-center gap-2 text-[12px]" title={r.full}>
+            <span className="w-2.5 h-2.5 rounded-sm shrink-0" style={{ background: r.fill }} />
+            <span className="truncate text-gray-700">{r.name}</span>
+            <span className="ml-auto tabular-nums text-gray-500" title={formatINR(r.value)}>{fmtMoney(r.value)}</span>
+            <span className="w-12 text-right tabular-nums font-semibold text-gray-800">{total > 0 ? ((r.value / total) * 100).toFixed(1) : "—"}%</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/** Month / Quarter / Year for one card, independent of the page's own View. */
+function GrainToggle({ value, onChange }: { value: TrendView; onChange: (v: TrendView) => void }) {
+  return (
+    <div className="no-print inline-flex bg-gray-100 rounded-lg p-0.5" role="group" aria-label="Period type">
+      {([["monthly", "Month"], ["quarterly", "Qtr"], ["yearly", "Year"]] as [TrendView, string][]).map(([k, l]) => (
+        <button key={k} type="button" onClick={() => onChange(k)} aria-pressed={value === k}
+          className={`text-[11px] font-semibold px-2 py-1 rounded-md transition-all ${value === k ? "bg-white text-gray-800 shadow-sm" : "text-gray-500"}`}>
+          {l}
+        </button>
+      ))}
     </div>
   );
 }

@@ -3,7 +3,7 @@
 // Same numbers as the tiles: flow figures are period totals, cash and working
 // capital are the closing position, PAT margin is PAT ÷ Sales per period.
 import { useMemo, useState } from "react";
-import { Bar, CartesianGrid, Cell, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { Bar, CartesianGrid, Cell, ComposedChart, Line, LabelList, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import type { TrendView } from "./aggregate";
 import { netPatMargin } from "./margin";
 import { fmtMoney, type ConsolidatedCompany } from "./all-companies/shared";
@@ -62,13 +62,19 @@ export default function KpiCharts({ c, view, bucket }: { c: ConsolidatedCompany;
 
 function KpiChart({ k, mode, bucket }: { k: Kpi; mode: Mode; bucket: string }) {
   const has = k.data.some((d) => d.value != null);
+  // Every point carries its value on the chart, so nothing waits for a hover. In "Bar + line" the label rides on the line's dot.
+  const size = k.data.length > 8 ? 8 : 9;
+  const label = (
+    <LabelList dataKey="value" position="top" offset={6} fontSize={size} fontWeight={600} fill="#374151"
+      formatter={(v: unknown) => (typeof v === "number" ? k.fmt(v) : "")} />
+  );
   return (
     <div className="bg-white border border-[#E5DECF] rounded-xl p-3">
       <div className="text-[12px] font-bold text-gray-800 mb-1">{k.title}</div>
       {!has ? <div className="h-[170px] flex items-center justify-center text-[12px] text-gray-400">No figures</div> : (
         <div className="h-[170px]">
           <ResponsiveContainer width="100%" height="100%">
-            <ComposedChart data={k.data} margin={{ top: 6, right: 6, left: 0, bottom: 4 }}>
+            <ComposedChart data={k.data} margin={{ top: 18, right: 6, left: 0, bottom: 4 }}>
               <CartesianGrid stroke="#F0EBDD" vertical={false} />
               <XAxis dataKey="label" tick={periodTick(k.data.map((d) => d.label)) as never} tickLine={false} axisLine={{ stroke: "#E5DECF" }} interval={0} height={34} />
               <YAxis tick={{ fontSize: 10, fill: "#6B7280" }} tickLine={false} axisLine={false} width={48}
@@ -78,11 +84,14 @@ function KpiChart({ k, mode, bucket }: { k: Kpi; mode: Mode; bucket: string }) {
               {mode !== "line" && (
                 <Bar dataKey="value" name={k.title} radius={[3, 3, 0, 0]} maxBarSize={26} isAnimationActive={false}>
                   {k.data.map((d) => <Cell key={d.label} fill={k.color} fillOpacity={d.label === bucket ? 1 : mode === "both" ? 0.35 : 0.6} />)}
+                  {mode === "bar" && label}
                 </Bar>
               )}
               {mode !== "bar" && (
                 <Line dataKey="value" name={k.title} type="monotone" stroke={mode === "both" ? "#14161A" : k.color} strokeWidth={2}
-                  dot={{ r: 2.5 }} activeDot={{ r: 4 }} connectNulls isAnimationActive={false} />
+                  dot={{ r: 2.5 }} activeDot={{ r: 4 }} connectNulls isAnimationActive={false}>
+                  {label}
+                </Line>
               )}
             </ComposedChart>
           </ResponsiveContainer>

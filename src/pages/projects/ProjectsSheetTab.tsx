@@ -12,10 +12,12 @@ import { useToast } from "@/components/ui/Toast";
 import { formatDate } from "@/lib/format";
 import Explain from "../oe-network/dealers/Explain";
 import { API_URL, Panel } from "../export/shared";
+import type { Company } from "./model";
 
 interface Source {
   id: string; sheet_id: string; label: string; created_at: string | null;
   last_synced_at: string | null; last_sync_status: string | null;
+  company_id: string | null; company_name: string | null;
 }
 interface HistoryItem {
   id: string; status: string; synced_at: string | null;
@@ -32,13 +34,15 @@ function statusIcon(status: string | null) {
   return null;
 }
 
-export default function ProjectsSheetTab({ headers, onSync, syncing, onChanged }: {
+export default function ProjectsSheetTab({ headers, onSync, syncing, onChanged, companies = [] }: {
   headers: Record<string, string>; onSync: () => Promise<void>; syncing: boolean; onChanged: () => void;
+  companies?: Company[];
 }) {
   const toast = useToast();
   const [sources, setSources] = useState<Source[]>([]);
   const [history, setHistory] = useState<HistoryItem[]>([]);
   const [link, setLink] = useState("");
+  const [newCoId, setNewCoId] = useState("");
   const [adding, setAdding] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [openLog, setOpenLog] = useState<string | null>(null);
@@ -52,7 +56,7 @@ export default function ProjectsSheetTab({ headers, onSync, syncing, onChanged }
     if (h.ok) {
       const items: HistoryItem[] = await h.json();
       setHistory(items);
-      setOpenLog((cur) => cur ?? items[0]?.id ?? null);   // the newest run's warnings are why anyone comes here
+      setOpenLog((cur) => cur ?? items[0]?.id ?? null);   // the newest run’s warnings are why anyone comes here
     }
   }, [headers]);
 
@@ -62,13 +66,16 @@ export default function ProjectsSheetTab({ headers, onSync, syncing, onChanged }
   const add = async () => {
     setAdding(true);
     try {
+      const body: Record<string, unknown> = { sheet_url_or_id: link.trim() };
+      if (newCoId) body.company_id = newCoId;
       const res = await fetch(`${API_URL}/projects/sheet-sources`, {
         method: "POST", headers: { ...headers, "Content-Type": "application/json" },
-        body: JSON.stringify({ sheet_url_or_id: link.trim() }),
+        body: JSON.stringify(body),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.detail ?? "Could not register the sheet");
       setLink("");
+      setNewCoId("");
       await load();
       await onSync();
     } catch (e) {
@@ -95,42 +102,64 @@ export default function ProjectsSheetTab({ headers, onSync, syncing, onChanged }
     }
   };
 
-  const source = sources[0];
+  // Group sources by company
+  const registeredCoIds = new Set(sources.filter((s) => s.company_id).map((s) => s.company_id!));
+  const unregisteredCompanies = companies.filter((c) => !registeredCoIds.has(c.id));
 
   return (
     <div className="flex flex-col gap-4">
-      <Panel title="OEM Dashboard Workbook"
-        sub="One tab per client. The tab’s name is the client; a tab called MASTER SUMMARY is ignored.">
-        {source ? (
-          <div className="flex items-center justify-between gap-3 py-2.5">
-            <div className="min-w-0">
-              <a href={`https://docs.google.com/spreadsheets/d/${source.sheet_id}`} target="_blank" rel="noreferrer"
-                className="text-xs font-semibold text-gray-700 hover:text-brand-orange inline-flex items-center gap-1">
-                {source.label} <ExternalLink size={11} />
-              </a>
-              <p className="text-[10px] text-gray-500 flex items-center gap-1">
-                {statusIcon(source.last_sync_status)}
-                {source.last_synced_at ? `Last import ${formatDate(source.last_synced_at)}` : "Never imported"}
-              </p>
-            </div>
-            <div className="flex items-center gap-1.5 shrink-0">
-              <button onClick={onSync} disabled={syncing}
-                className="flex items-center gap-1.5 text-[11px] font-semibold text-white px-3 py-1.5 rounded-xl bg-gradient-to-r from-orange-500 to-orange-600 hover:from-orange-400 hover:to-orange-500 disabled:opacity-50 transition-all">
-                {syncing
-                  ? <><div className="w-3 h-3 border-2 border-white/30 border-t-white rounded-full animate-spin" /> Importing…</>
-                  : <><RefreshCw size={11} /> Import Now</>}
-              </button>
-              <button onClick={() => remove(source)} disabled={deleting} title="Disconnect this sheet (projects are kept)"
-                className="flex items-center text-gray-500 hover:text-red-500 p-1.5 rounded-lg border border-transparent hover:border-red-100 transition-all disabled:opacity-40">
-                <Trash2 size={13} />
-              </button>
-            </div>
-          </div>
-        ) : (
-          <div className="bg-orange-50/50 rounded-xl p-3 my-2 flex gap-2">
+      <Panel title="OEM Dashboard Workbooks"
+        sub="One workbook per company (RP / SRN / YS). One tab per client; tab name = client name; MASTER SUMMARY is ignored.">
+        {/* Registered sheets */}
+        {sources.length > 0 && (
+          <ul className="divide-y divide-gray-50 mb-3">
+            {sources.map((source) => (
+              <li key={source.id} className="flex items-center justify-between gap-3 py-2.5">
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2">
+                    {source.company_name && (
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-orange-600 bg-orange-50 px-1.5 py-0.5 rounded">
+                        {source.company_name}
+                      </span>
+                    )}
+                    <a href={`https://docs.google.com/spreadsheets/d/${source.sheet_id}`} target="_blank" rel="noreferrer"
+                      className="text-xs font-semibold text-gray-700 hover:text-brand-orange inline-flex items-center gap-1">
+                      {source.label} <ExternalLink size={11} />
+                    </a>
+                  </div>
+                  <p className="text-[10px] text-gray-500 flex items-center gap-1 mt-0.5">
+                    {statusIcon(source.last_sync_status)}
+                    {source.last_synced_at ? `Last import ${formatDate(source.last_synced_at)}` : "Never imported"}
+                  </p>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button onClick={onSync} disabled={syncing}
+                    className="flex items-center gap-1.5 text-[11px] font-semibold text-white px-3 py-1.5 rounded-xl bg-gradient-to-r from-orange-500 to-orange-600 hover:from-orange-400 hover:to-orange-500 disabled:opacity-50 transition-all">
+                    {syncing
+                      ? <><div className="w-3 h-3 border-2 border-white/30 border-t-white rounded-full animate-spin" /> Importing…</>
+                      : <><RefreshCw size={11} /> Import</>}
+                  </button>
+                  <button onClick={() => remove(source)} disabled={deleting} title="Disconnect this sheet (projects are kept)"
+                    className="flex items-center text-gray-500 hover:text-red-500 p-1.5 rounded-lg border border-transparent hover:border-red-100 transition-all disabled:opacity-40">
+                    <Trash2 size={13} />
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+        {/* Add new sheet */}
+        {(unregisteredCompanies.length > 0 || companies.length === 0) && (
+          <div className="bg-orange-50/50 rounded-xl p-3 my-2 flex flex-wrap gap-2">
+            {companies.length > 0 && (
+              <select value={newCoId} onChange={(e) => setNewCoId(e.target.value)} className={`${inputClass} w-28`}>
+                <option value="">Company…</option>
+                {unregisteredCompanies.map((co) => <option key={co.id} value={co.id}>{co.name}</option>)}
+              </select>
+            )}
             <input value={link} onChange={(e) => setLink(e.target.value)}
-              placeholder="https://docs.google.com/spreadsheets/d/…" className={`${inputClass} flex-1`} />
-            <button onClick={add} disabled={adding || !link.trim()}
+              placeholder="https://docs.google.com/spreadsheets/d/…" className={`${inputClass} flex-1 min-w-48`} />
+            <button onClick={add} disabled={adding || !link.trim() || (companies.length > 0 && !newCoId)}
               className="flex items-center gap-1.5 text-xs font-semibold text-white px-4 py-2 rounded-xl bg-orange-500 hover:bg-orange-400 disabled:opacity-50 transition-all">
               <Plus size={13} /> {adding ? "Adding…" : "Add & Import"}
             </button>
@@ -139,8 +168,8 @@ export default function ProjectsSheetTab({ headers, onSync, syncing, onChanged }
         <Explain>
           Every client tab needs the same header row: <b className="text-gray-700">Project/Model, On going activity, Type,
           Current Status, Timeline, Responsibility, Remarks, Project Closure Deadline, Final Project status</b>. Columns are
-          found by name, so they may be reordered. Share the sheet <b className="text-gray-700">Restricted</b> with the MIS
-          service account as a viewer — never &ldquo;anyone with the link&rdquo;. <b className="text-gray-700">The portal is
+          found by name, so they may be reordered. Share each sheet <b className="text-gray-700">Restricted</b> with the MIS
+          service account as an <b className="text-gray-700">Editor</b> — never &ldquo;anyone with the link&rdquo;. <b className="text-gray-700">The portal is
           the master copy:</b> an import only adds rows it has not added before. It never changes or removes a project
           edited or deleted in the portal, so after the first import keep the projects up to date in the portal itself.
         </Explain>

@@ -68,10 +68,13 @@ export interface RowActions { onEdit: (r: ProjectRow) => void; onDelete: (r: Pro
 export interface ExtraTab { id: string; label: string; subtitle: string; node: React.ReactNode }
 
 /** `sheetTab` is the manager-only data-source screen; without it the tab is hidden.
- *  `actions` sits at the right of the filter bar (add / refresh / import). */
-export default function ProjectsPage({ rows, today = new Date(), sample = false, sheetTab, actions, notice, rowActions, extraTabs = [] }:
+ *  `actions` sits at the right of the filter bar (add / refresh / import).
+ *  `viewer` hides Add/Edit/Delete buttons (Reenu Singh / Siddharth Gandhi mode).
+ *  `companyFilter` renders company pill buttons above the filter bar. */
+export default function ProjectsPage({ rows, today = new Date(), sample = false, sheetTab, actions, notice, rowActions, extraTabs = [], viewer = false, companyFilter }:
   { rows: ProjectRow[]; today?: Date; sample?: boolean; sheetTab?: React.ReactNode;
-    actions?: React.ReactNode; notice?: React.ReactNode; rowActions?: RowActions; extraTabs?: ExtraTab[] }) {
+    actions?: React.ReactNode; notice?: React.ReactNode; rowActions?: RowActions; extraTabs?: ExtraTab[];
+    viewer?: boolean; companyFilter?: React.ReactNode }) {
   const tabs = [...TABS.filter((t) => t.id !== "sheet"), ...extraTabs.map(({ id, label }) => ({ id, label })),
     ...TABS.filter((t) => t.id === "sheet" && sheetTab)];
   const [tab, setTab] = useState<TabId>("overview");
@@ -120,6 +123,9 @@ export default function ProjectsPage({ rows, today = new Date(), sample = false,
       </motion.div>
 
       {tab === "sheet" ? sheetTab : extra ? extra.node : (<>
+      {companyFilter && (
+        <div className="flex items-center gap-2 flex-wrap">{companyFilter}</div>
+      )}
       <FilterBar>
         <Select value={f.client} onChange={set("client")} options={opts("All clients", all.map((r) => r.client))} placeholder="Client" />
         <Select value={f.type} onChange={set("type")} options={opts("All types", all.map((r) => r.type))} placeholder="Type" />
@@ -144,7 +150,7 @@ export default function ProjectsPage({ rows, today = new Date(), sample = false,
         </div>
       ) : tab === "overview" ? <Overview rows={shown} today={today} drill={drill} />
         : tab === "clients" ? <Clients rows={shown} drill={drill} />
-        : <Register rows={shown} rowActions={rowActions} />}
+        : <Register rows={shown} rowActions={viewer ? undefined : rowActions} />}
       </>)}
     </div>
   );

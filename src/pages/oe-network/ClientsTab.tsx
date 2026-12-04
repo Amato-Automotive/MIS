@@ -216,7 +216,7 @@ export default function ClientsTab({ headers }: { headers: Record<string, string
       {/* Client list */}
       {clients.length === 0 ? (
         <div className="bg-white border border-orange-100 rounded-2xl p-10 flex flex-col items-center gap-3 text-center shadow-sm">
-          <Building2 size={28} className="text-gray-300" />
+          <Building2 size={28} className="text-gray-400" />
           <p className="text-sm font-semibold text-gray-500">No clients yet</p>
           <p className="text-xs text-gray-400">Add an OEM brand account to track contacts and responsibility.</p>
         </div>

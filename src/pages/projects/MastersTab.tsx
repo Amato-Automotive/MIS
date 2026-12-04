@@ -8,7 +8,7 @@ import { useState } from "react";
 import { Plus, Pencil, Trash2, Check, X, ArrowUp, ArrowDown, Phone, Mail, KeyRound, UserCircle2, UserPlus, Copy } from "lucide-react";
 import { useToast } from "@/components/ui/Toast";
 import { API_URL, Panel } from "../export/shared";
-import type { ClientMaster, OwnerMaster, UserOption } from "./model";
+import type { ClientMaster, Company, OwnerMaster, UserOption } from "./model";
 
 const inp = "h-8 px-2.5 rounded-lg border border-gray-200 text-xs text-gray-800 outline-none focus:border-orange-400 focus:ring-2 focus:ring-orange-100 bg-white";
 const addBtn = "flex items-center gap-1 text-[11px] font-semibold text-white px-3 h-8 rounded-lg bg-orange-500 hover:bg-orange-400 disabled:opacity-50";
@@ -16,8 +16,9 @@ const icon = "p-1.5 rounded-lg text-gray-400 disabled:opacity-30";
 
 type Send = (path: string, method: string, body?: unknown) => Promise<boolean>;
 
-export default function MastersTab({ headers, clients, owners, users, onChanged }: {
-  headers: Record<string, string>; clients: ClientMaster[]; owners: OwnerMaster[]; users: UserOption[]; onChanged: () => void;
+export default function MastersTab({ headers, clients, owners, users, companies, onChanged }: {
+  headers: Record<string, string>; clients: ClientMaster[]; owners: OwnerMaster[]; users: UserOption[];
+  companies: Company[]; onChanged: () => void;
 }) {
   const toast = useToast();
   const send: Send = async (path, method, body) => {
@@ -55,7 +56,7 @@ export default function MastersTab({ headers, clients, owners, users, onChanged 
 
   return (
     <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 items-start">
-      <Clients clients={clients} send={send} />
+      <Clients clients={clients} companies={companies} send={send} />
       <Owners owners={owners} clients={clients} users={users} send={send} createLogin={createLogin} />
     </div>
   );
@@ -63,9 +64,10 @@ export default function MastersTab({ headers, clients, owners, users, onChanged 
 
 // ── Clients ───────────────────────────────────────────────────────────────────
 
-function Clients({ clients, send }: { clients: ClientMaster[]; send: Send }) {
+function Clients({ clients, companies, send }: { clients: ClientMaster[]; companies: Company[]; send: Send }) {
   const [name, setName] = useState("");
-  const [edit, setEdit] = useState<{ id: string; name: string } | null>(null);
+  const [coId, setCoId] = useState("");
+  const [edit, setEdit] = useState<{ id: string; name: string; company_id: string | null } | null>(null);
   const [busy, setBusy] = useState(false);
   const run = async (fn: () => Promise<boolean>, after?: () => void) => { setBusy(true); if (await fn()) after?.(); setBusy(false); };
 
@@ -74,31 +76,50 @@ function Clients({ clients, send }: { clients: ClientMaster[]; send: Send }) {
     const a = clients[i], b = clients[i + dir];
     const oa = a.sort_order === b.sort_order ? (i + dir) * 10 : b.sort_order;
     const ob = a.sort_order === b.sort_order ? i * 10 : a.sort_order;
-    run(async () => (await send(`clients/${a.id}`, "PUT", { name: a.name, sort_order: oa }))
-      && send(`clients/${b.id}`, "PUT", { name: b.name, sort_order: ob }));
+    run(async () => (await send(`clients/${a.id}`, "PUT", { name: a.name, sort_order: oa, company_id: a.company_id }))
+      && send(`clients/${b.id}`, "PUT", { name: b.name, sort_order: ob, company_id: b.company_id }));
   };
+
+  const coLabel = (id: string | null) => companies.find((c) => c.id === id)?.name ?? null;
 
   return (
     <Panel title="Clients" sub="One per tab of the format workbook, in the order the Client Sheets tab shows them">
-      <form className="flex gap-2 mb-3" onSubmit={(e) => { e.preventDefault(); if (name.trim()) run(() => send("clients", "POST", { name }), () => setName("")); }}>
+      <form className="flex gap-2 mb-3" onSubmit={(e) => { e.preventDefault(); if (name.trim()) run(() => send("clients", "POST", { name, company_id: coId || null }), () => { setName(""); setCoId(""); }); }}>
         <input value={name} onChange={(e) => setName(e.target.value)} placeholder="New client, e.g. TATA" maxLength={80} className={`${inp} flex-1`} />
-        <button type="submit" disabled={busy || !name.trim()} className={addBtn}><Plus size={12} /> Add Client</button>
+        {companies.length > 0 && (
+          <select value={coId} onChange={(e) => setCoId(e.target.value)} className={`${inp} w-24`}>
+            <option value="">Company</option>
+            {companies.map((co) => <option key={co.id} value={co.id}>{co.name}</option>)}
+          </select>
+        )}
+        <button type="submit" disabled={busy || !name.trim()} className={addBtn}><Plus size={12} /> Add</button>
       </form>
       <ul className="divide-y divide-gray-50">
         {clients.map((c, i) => (
           <li key={c.id} className="flex items-center gap-2 py-2">
             {edit?.id === c.id ? (
-              <form className="flex items-center gap-1.5 flex-1" onSubmit={(e) => { e.preventDefault(); run(() => send(`clients/${c.id}`, "PUT", { name: edit.name, sort_order: c.sort_order }), () => setEdit(null)); }}>
+              <form className="flex items-center gap-1.5 flex-1" onSubmit={(e) => { e.preventDefault(); run(() => send(`clients/${c.id}`, "PUT", { name: edit.name, sort_order: c.sort_order, company_id: edit.company_id }), () => setEdit(null)); }}>
                 <input autoFocus value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} maxLength={80} className={`${inp} flex-1`} />
+                {companies.length > 0 && (
+                  <select value={edit.company_id ?? ""} onChange={(e) => setEdit({ ...edit, company_id: e.target.value || null })} className={`${inp} w-24`}>
+                    <option value="">—</option>
+                    {companies.map((co) => <option key={co.id} value={co.id}>{co.name}</option>)}
+                  </select>
+                )}
                 <button type="submit" disabled={busy || !edit.name.trim()} className={`${icon} hover:text-green-600 hover:bg-green-50`} title="Save"><Check size={14} /></button>
                 <button type="button" onClick={() => setEdit(null)} className={`${icon} hover:text-gray-600 hover:bg-gray-100`} title="Cancel"><X size={14} /></button>
               </form>
             ) : (<>
               <span className="flex-1 text-xs font-semibold text-gray-800">{c.name}</span>
-              <span className="text-[10px] text-gray-500 w-20 text-right">{c.projects} project{c.projects === 1 ? "" : "s"}</span>
+              {companies.length > 0 && (
+                <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded ${c.company_id ? "bg-orange-50 text-orange-600" : "text-gray-400"}`}>
+                  {coLabel(c.company_id) ?? "—"}
+                </span>
+              )}
+              <span className="text-[10px] text-gray-500 w-16 text-right">{c.projects}p</span>
               <button onClick={() => move(i, -1)} disabled={busy || i === 0} className={`${icon} hover:text-gray-700 hover:bg-gray-100`} title="Move up"><ArrowUp size={12} /></button>
               <button onClick={() => move(i, 1)} disabled={busy || i === clients.length - 1} className={`${icon} hover:text-gray-700 hover:bg-gray-100`} title="Move down"><ArrowDown size={12} /></button>
-              <button onClick={() => setEdit({ id: c.id, name: c.name })} className={`${icon} hover:text-brand-orange hover:bg-orange-50`} title="Rename"><Pencil size={12} /></button>
+              <button onClick={() => setEdit({ id: c.id, name: c.name, company_id: c.company_id })} className={`${icon} hover:text-brand-orange hover:bg-orange-50`} title="Edit"><Pencil size={12} /></button>
               <button disabled={busy} onClick={() => window.confirm(`Delete client "${c.name}"?`) && run(() => send(`clients/${c.id}`, "DELETE"))}
                 className={`${icon} hover:text-red-600 hover:bg-red-50`} title={c.projects ? "Has projects — move or delete them first" : "Delete"}><Trash2 size={12} /></button>
             </>)}
@@ -181,7 +202,7 @@ function Owners({ owners, clients, users, send, createLogin }: {
                   <span className={`inline-flex items-center gap-1 ${o.user_id ? "text-gray-600" : "text-amber-600"}`}>
                     <UserCircle2 size={10} />{o.user_id ? `Login: ${o.user_email ?? o.user_name}` : "No login yet — use the green button to create one"}
                   </span>
-                  <span className="text-gray-300">·</span>
+                  <span className="text-gray-400">·</span>
                   {o.client_ids.length
                     ? o.client_ids.map((id) => <span key={id} className="px-1.5 py-px rounded bg-orange-50 text-orange-700 font-semibold">{clientName(id)}</span>)
                     : <span className="text-amber-600">No clients assigned</span>}

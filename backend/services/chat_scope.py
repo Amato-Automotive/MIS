@@ -33,7 +33,7 @@ from services.permissions import get_user_modules, get_user_sheet_source_ids
 
 # Module keys whose data the chatbot can read. "chat" is deliberately absent:
 # holding it opens the chat page and grants nothing behind it.
-DATA_MODULES = ("sales", "leads", "finance", "oe_network", "export", "projects")
+DATA_MODULES = ("sales", "leads", "finance", "oe_network", "export", "projects", "projects_viewer")
 
 # sheet_sources.module / sync_logs.module strings, by the permission key that
 # owns them. tests/test_chat_schema.py checks this against every MODULE
@@ -47,7 +47,10 @@ SOURCE_MODULES = {
     "export": ("export_leads",),
     # Registry + sync log only. The assistant has no grant on project_items and
     # no entry in chat_schema, so nothing about the projects themselves is readable.
+    # projects_viewer uses the same sheet module; mapping it here would duplicate
+    # the "projects" string and break the uniqueness assertion in test_chat_schema.
     "projects": ("projects",),
+    "projects_viewer": (),
 }
 
 # Long enough for one question's queries (statement_timeout is 15s), short

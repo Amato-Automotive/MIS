@@ -17,7 +17,7 @@ import ProjectsSheetTab from "./ProjectsSheetTab";
 import ProjectForm, { EMPTY_DRAFT, type ProjectDraft } from "./ProjectForm";
 import ClientSheetsTab from "./ClientSheetsTab";
 import MastersTab from "./MastersTab";
-import type { ClientMaster, OwnerMaster, ProjectRow, Scope, UserOption } from "./model";
+import type { ClientMaster, Company, OwnerMaster, ProjectRow, Scope, UserOption } from "./model";
 
 interface ItemsResponse {
   rows: ProjectRow[];
@@ -41,12 +41,15 @@ export default function ProjectsModule() {
   const toast = useToast();
   const headers = useMemo(() => ({ Authorization: `Bearer ${token}` }), [token]);
   const canManage = MANAGERS.has(user?.role ?? "") || (user?.modules ?? []).includes("projects_admin");
+  const isViewer = !canManage && (user?.modules ?? []).includes("projects_viewer");
 
   const [data, setData] = useState<ItemsResponse | null>(null);
+  const [companies, setCompanies] = useState<Company[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
+  const [selectedCompany, setSelectedCompany] = useState<string>("");
   const [editing, setEditing] = useState<ProjectDraft | null>(null);
   const [saving, setSaving] = useState(false);
   const refresh = useCallback(() => setRefreshKey((n) => n + 1), []);
@@ -62,9 +65,13 @@ export default function ProjectsModule() {
           if (!res.ok) throw new Error(body.detail ?? `Request failed (${res.status})`);
           return body;
         };
-        const [items, clients, owners, users] = await Promise.all([get("items"), get("clients"), get("owners"),
-          canManage ? get("users") : Promise.resolve([])]);
+        const [items, clients, owners, users, cos] = await Promise.all([
+          get("items"), get("clients"), get("owners"),
+          canManage ? get("users") : Promise.resolve([]),
+          get("companies"),
+        ]);
         setData({ ...items, clients, owners, users });
+        setCompanies(cos);
         setError(null);
       } catch (e) {
         if (ctrl.signal.aborted) return;
@@ -137,7 +144,19 @@ export default function ProjectsModule() {
     }
   }, [headers, toast, refresh]);
 
-  const rows = data?.rows ?? [];
+  const allRows = data?.rows ?? [];
+  // Company filter: when multiple companies exist and the user can see all of them, show a picker
+  const showCompanyFilter = companies.length > 1 && (canManage || isViewer);
+  const filteredRows = useMemo(() => {
+    if (!selectedCompany || !showCompanyFilter) return allRows;
+    // Filter by company: match the client's company via the clients list
+    const clientsInCo = new Set(
+      (data?.clients ?? []).filter((c) => c.company_id === selectedCompany).map((c) => c.name)
+    );
+    return allRows.filter((r) => clientsInCo.has(r.client));
+  }, [allRows, selectedCompany, showCompanyFilter, data]);
+
+  const rows = filteredRows;
   const clients = useMemo(() => data?.clients ?? [], [data]);
   const owners = useMemo(() => data?.owners ?? [], [data]);
   const suggest = useMemo(() => ({
@@ -150,16 +169,16 @@ export default function ProjectsModule() {
   const scope = data?.scope;
   const notice = error ? (
     <><p className="font-semibold text-gray-600 mb-1">Could not load the projects</p><p>{error}</p></>
-  ) : scope && !scope.all && !scope.person ? (
+  ) : scope && !scope.all && !scope.viewer && !scope.company_admin && !scope.person ? (
     <><p className="font-semibold text-gray-600 mb-1">Your login is not linked to a responsible person yet</p>
       <p>Ask a management user to link you on the <b>Clients &amp; People</b> tab and assign your clients.</p></>
-  ) : scope && !scope.all && !scope.clients?.length ? (
+  ) : scope && !scope.all && !scope.viewer && !scope.company_admin && !scope.clients?.length ? (
     <><p className="font-semibold text-gray-600 mb-1">No clients assigned to {scope.person} yet</p>
       <p>Ask a management user to assign your clients on the <b>Clients &amp; People</b> tab.</p></>
-  ) : data && rows.length === 0 ? (
-    <>No projects yet — press <b className="text-gray-600">Add Project</b>{!canManage ? null : sync?.registered
-      ? <>, or <b className="text-gray-600">Import</b> to pull them from the workbook</>
-      : <>, or connect the workbook on the Data Source Sheet tab to import them</>}.</>
+  ) : data && rows.length === 0 && !isViewer ? (
+    <>No projects yet{!canManage ? null : sync?.registered
+      ? <> — press <b className="text-gray-600">Import</b> to pull them from the workbook, or <b className="text-gray-600">Add Project</b></>
+      : <> — connect the workbook on the Data Source Sheet tab, or <b className="text-gray-600">Add Project</b></>}.</>
   ) : undefined;
 
   return (
@@ -168,20 +187,41 @@ export default function ProjectsModule() {
         rows={rows}
         sample={rows.some((r) => r.sample)}
         notice={notice}
-        rowActions={{ onEdit: editRow, onDelete: remove }}
-        extraTabs={[
+        viewer={isViewer}
+        rowActions={isViewer ? undefined : { onEdit: editRow, onDelete: remove }}
+        companyFilter={showCompanyFilter ? (
+          <div className="flex items-center gap-2">
+            {companies.map((co) => (
+              <button key={co.id} onClick={() => setSelectedCompany(selectedCompany === co.id ? "" : co.id)}
+                className={`text-[11px] font-semibold px-2.5 py-1 rounded-lg border transition-all ${
+                  selectedCompany === co.id
+                    ? "bg-orange-500 border-orange-500 text-white"
+                    : "bg-white border-gray-200 text-gray-600 hover:border-orange-300"}`}>
+                {co.name}
+              </button>
+            ))}
+            {selectedCompany && (
+              <button onClick={() => setSelectedCompany("")}
+                className="text-[11px] text-gray-500 hover:text-gray-700 px-1">All</button>
+            )}
+          </div>
+        ) : undefined}
+        extraTabs={isViewer ? [] : [
           { id: "client-sheets", label: "Client Sheets", subtitle: "The format workbook in the portal — one tab per client, every row editable",
             node: <ClientSheetsTab rows={rows} clients={clients} onAdd={(client) => setEditing({ ...EMPTY_DRAFT, client })}
               onEdit={editRow} onDelete={remove} /> },
           ...(canManage ? [{ id: "masters", label: "Clients & People", subtitle: "Clients, responsible persons, and which clients each person sees",
-            node: <MastersTab headers={headers} clients={clients} owners={owners} users={data?.users ?? []} onChanged={refresh} /> }] : []),
+            node: <MastersTab headers={headers} clients={clients} owners={owners} users={data?.users ?? []} companies={companies} onChanged={refresh} /> }] : []),
         ]}
-        sheetTab={canManage ? <ProjectsSheetTab headers={headers} onSync={runSync} syncing={syncing} onChanged={refresh} /> : undefined}
+        sheetTab={canManage ? <ProjectsSheetTab headers={headers} onSync={runSync} syncing={syncing} onChanged={refresh} companies={companies} /> : undefined}
         actions={<>
           {sync?.last_synced_at && (
             <span className="text-[10px] text-gray-500 hidden xl:block" title="Most recent import from the workbook">
               Last import {formatDate(sync.last_synced_at)}
             </span>
+          )}
+          {scope?.viewer && (
+            <span className="text-[10px] text-orange-600 font-semibold hidden lg:block">View only</span>
           )}
           {scope && !scope.all && scope.person && (
             <span className="text-[10px] text-gray-500 hidden lg:block" title={`Clients assigned to ${scope.person}`}>
@@ -196,10 +236,12 @@ export default function ProjectsModule() {
               {syncing ? "Importing…" : "Import"}
             </button>
           )}
-          {(scope?.all || !!scope?.clients?.length) && <button onClick={() => setEditing({ ...EMPTY_DRAFT })}
-            className="flex items-center gap-1.5 text-[11px] font-semibold text-white px-3 py-1.5 rounded-xl bg-gradient-to-r from-orange-500 to-orange-600 hover:from-orange-400 hover:to-orange-500 transition-all">
-            <Plus size={12} /> Add Project
-          </button>}
+          {!isViewer && (scope?.all || !!scope?.clients?.length || scope?.company_admin) && (
+            <button onClick={() => setEditing({ ...EMPTY_DRAFT })}
+              className="flex items-center gap-1.5 text-[11px] font-semibold text-white px-3 py-1.5 rounded-xl bg-gradient-to-r from-orange-500 to-orange-600 hover:from-orange-400 hover:to-orange-500 transition-all">
+              <Plus size={12} /> Add Project
+            </button>
+          )}
         </>}
       />
       <AnimatePresence>

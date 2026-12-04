@@ -39,6 +39,7 @@ from services.google_sheets import extract_sheet_id
 from routers.auth import get_password_hash
 from services.permissions import user_has_module
 from services.projects_sync import STATUSES, parse_projects
+from services.projects_sheets_write import update_row as sheet_update_row, append_row as sheet_append_row
 from services.sync_logs import SYNC_LOG_RETENTION, prune_sync_logs
 
 router = APIRouter(prefix="/projects", tags=["Projects"])
@@ -54,32 +55,75 @@ _INSERT_CHUNK = 200
 
 
 ADMIN_MODULE = "projects_admin"
+VIEWER_MODULE = "projects_viewer"
+MANAGER_ROLES = {"superadmin", "management"}
 
 
 def _require_access(db: Session, user: User) -> None:
-    if not (user_has_module(db, user, MODULE_KEY) or user_has_module(db, user, ADMIN_MODULE)):
+    if not (user_has_module(db, user, MODULE_KEY) or user_has_module(db, user, ADMIN_MODULE)
+            or user_has_module(db, user, VIEWER_MODULE)):
         raise HTTPException(status_code=403, detail="Not authorized to access the OEM Dashboard")
 
 
+def _is_viewer(db: Session, user: User) -> bool:
+    """True when the user holds only the viewer module — read all, no write."""
+    if user.role in MANAGER_ROLES:
+        return False
+    if user_has_module(db, user, ADMIN_MODULE) or user_has_module(db, user, MODULE_KEY):
+        return False
+    return user_has_module(db, user, VIEWER_MODULE)
+
+
 def _is_manager(db: Session, user: User) -> bool:
-    return user.role in MANAGER_ROLES or user_has_module(db, user, ADMIN_MODULE)
-
-
-MANAGER_ROLES = {"superadmin", "management"}
+    """Full manager: sees and changes everything, manages sheets and masters.
+    projects_admin users with company assignments are company admins, not full
+    managers — they still see only their company's data."""
+    if user.role in MANAGER_ROLES:
+        return True
+    if not user_has_module(db, user, ADMIN_MODULE):
+        return False
+    # projects_admin + company assignments = company admin, NOT full manager
+    has_co = db.execute(text(
+        "SELECT 1 FROM project_company_admins WHERE user_id = :u LIMIT 1"
+    ), {"u": str(user.id)}).scalar()
+    return not bool(has_co)
 
 
 def _require_admin(db: Session, user: User) -> None:
     _require_access(db, user)
     if not _is_manager(db, user):
+        # Company admins count as admins for most management operations
+        if user_has_module(db, user, ADMIN_MODULE):
+            return
         raise HTTPException(status_code=403, detail="Only an OEM Dashboard admin can do this")
 
 
+def _require_write(db: Session, user: User) -> None:
+    """Raise 403 when the user has view-only access."""
+    if _is_viewer(db, user):
+        raise HTTPException(status_code=403,
+                            detail="View-only access — this account cannot make changes")
+
+
 def _scope(db: Session, user: User) -> Optional[set]:
-    """None = every client (manager). Otherwise the set of client names this
-    user may see and change — empty when their login is not linked to a
-    responsible person or that person has no clients assigned."""
-    if _is_manager(db, user):
+    """Returns:
+      None — see all clients (manager or viewer — writes are blocked separately for viewers)
+      set  — only the client names this user may read and edit
+    """
+    if _is_manager(db, user) or _is_viewer(db, user):
         return None
+    # Company admin: all clients in their assigned companies
+    if user_has_module(db, user, ADMIN_MODULE):
+        co_ids = db.execute(text(
+            "SELECT company_id FROM project_company_admins WHERE user_id = :u"
+        ), {"u": str(user.id)}).scalars().all()
+        if co_ids:
+            names = db.execute(text(
+                "SELECT name FROM project_clients WHERE company_id = ANY(CAST(:ids AS uuid[]))"
+            ), {"ids": [str(c) for c in co_ids]}).scalars().all()
+            return set(names)
+        return None   # admin with no company = full access (backward compat)
+    # Per-owner scope (projects module)
     rows = db.execute(text("""
         SELECT c.name FROM project_owners o
         JOIN project_owner_clients oc ON oc.owner_id = o.id
@@ -94,8 +138,151 @@ def _check_client(scope: Optional[set], client: str) -> None:
         raise HTTPException(status_code=403, detail=f"You are not assigned to client '{client}'")
 
 
-def _source(db: Session) -> Optional[SheetSource]:
-    return db.query(SheetSource).filter(SheetSource.module == MODULE).first()
+def _source(db: Session, company_id: Optional[str] = None) -> Optional[SheetSource]:
+    q = db.query(SheetSource).filter(SheetSource.module == MODULE)
+    if company_id:
+        q = q.filter(SheetSource.company_id == company_id)
+    return q.first()
+
+
+def _source_for_client(db: Session, client_name: str) -> Optional[SheetSource]:
+    """Find the sheet registered for the company that owns this client, if any."""
+    return db.execute(text("""
+        SELECT s.* FROM sheet_sources s
+        JOIN project_clients c ON c.company_id = s.company_id
+        WHERE s.module = 'projects' AND LOWER(c.name) = LOWER(:n)
+        LIMIT 1
+    """), {"n": client_name}).mappings().first()
+
+
+# ── Companies ─────────────────────────────────────────────────────────────────
+
+@router.get("/companies")
+def list_companies(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    _require_access(db, current_user)
+    rows = db.execute(text("""
+        SELECT co.id, co.name, co.sort_order,
+               COUNT(DISTINCT c.id) AS clients,
+               COUNT(p.id) FILTER (WHERE p.deleted_at IS NULL) AS projects,
+               s.sheet_id IS NOT NULL AS has_sheet,
+               s.id AS source_id
+        FROM project_companies co
+        LEFT JOIN project_clients c ON c.company_id = co.id
+        LEFT JOIN project_items p ON p.company_id = co.id
+        LEFT JOIN sheet_sources s ON s.company_id = co.id AND s.module = 'projects'
+        GROUP BY co.id, co.name, co.sort_order, s.sheet_id, s.id
+        ORDER BY co.sort_order, LOWER(co.name)
+    """)).mappings().all()
+    # For company admins, return only their companies
+    if user_has_module(db, current_user, ADMIN_MODULE) and not _is_manager(db, current_user):
+        my_co = set(str(c) for c in db.execute(text(
+            "SELECT company_id FROM project_company_admins WHERE user_id = :u"
+        ), {"u": str(current_user.id)}).scalars().all())
+        rows = [r for r in rows if str(r["id"]) in my_co]
+    return [{**dict(r), "id": str(r["id"]),
+             "source_id": str(r["source_id"]) if r["source_id"] else None} for r in rows]
+
+
+class CompanyIn(BaseModel):
+    name: str
+    sort_order: Optional[int] = None
+
+
+@router.post("/companies")
+def create_company(body: CompanyIn, db: Session = Depends(get_db),
+                   current_user: User = Depends(get_current_user)):
+    _require_admin(db, current_user)
+    if not _is_manager(db, current_user):
+        raise HTTPException(403, "Only a full manager can create companies")
+    name = _clean_name(body.name, 80, "Company")
+    order = body.sort_order if body.sort_order is not None else (
+        db.execute(text("SELECT COALESCE(MAX(sort_order), 0) + 10 FROM project_companies")).scalar())
+    try:
+        new_id = db.execute(text(
+            "INSERT INTO project_companies (name, sort_order) VALUES (:n, :o) RETURNING id"
+        ), {"n": name, "o": order}).scalar()
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(400, f"A company called '{name}' already exists")
+    return {"id": str(new_id), "name": name, "sort_order": order, "clients": 0, "projects": 0, "has_sheet": False}
+
+
+@router.put("/companies/{company_id}")
+def update_company(company_id: str, body: CompanyIn, db: Session = Depends(get_db),
+                   current_user: User = Depends(get_current_user)):
+    _require_admin(db, current_user)
+    if not _is_manager(db, current_user):
+        raise HTTPException(403, "Only a full manager can rename companies")
+    cid = _uuid_or_404(company_id, "Company")
+    old = db.execute(text("SELECT name, sort_order FROM project_companies WHERE id = :id"), {"id": cid}).mappings().first()
+    if not old:
+        raise HTTPException(404, "Company not found")
+    name = _clean_name(body.name, 80, "Company")
+    order = body.sort_order if body.sort_order is not None else old["sort_order"]
+    try:
+        db.execute(text("UPDATE project_companies SET name = :n, sort_order = :o WHERE id = :id"),
+                   {"n": name, "o": order, "id": cid})
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(400, f"A company called '{name}' already exists")
+    return {"id": cid, "name": name, "sort_order": order}
+
+
+@router.get("/companies/{company_id}/admins")
+def list_company_admins(company_id: str, db: Session = Depends(get_db),
+                        current_user: User = Depends(get_current_user)):
+    _require_admin(db, current_user)
+    cid = _uuid_or_404(company_id, "Company")
+    rows = db.execute(text("""
+        SELECT u.id, u.name, u.email FROM project_company_admins pca
+        JOIN users u ON u.id = pca.user_id
+        WHERE pca.company_id = :cid ORDER BY LOWER(u.name)
+    """), {"cid": cid}).mappings().all()
+    return [{"id": str(r["id"]), "name": r["name"], "email": r["email"]} for r in rows]
+
+
+class CompanyAdminIn(BaseModel):
+    user_id: str
+
+
+@router.post("/companies/{company_id}/admins")
+def add_company_admin(company_id: str, body: CompanyAdminIn, db: Session = Depends(get_db),
+                      current_user: User = Depends(get_current_user)):
+    _require_admin(db, current_user)
+    if not _is_manager(db, current_user):
+        raise HTTPException(403, "Only a full manager can assign company admins")
+    cid = _uuid_or_404(company_id, "Company")
+    uid = _uuid_or_404(body.user_id, "User")
+    if not db.execute(text("SELECT 1 FROM project_companies WHERE id = :id"), {"id": cid}).scalar():
+        raise HTTPException(404, "Company not found")
+    if not db.execute(text("SELECT 1 FROM users WHERE id = :id"), {"id": uid}).scalar():
+        raise HTTPException(404, "User not found")
+    try:
+        db.execute(text(
+            "INSERT INTO project_company_admins (company_id, user_id) VALUES (:c, :u) ON CONFLICT DO NOTHING"
+        ), {"c": cid, "u": uid})
+        db.commit()
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(400, str(e))
+    return {"assigned": True}
+
+
+@router.delete("/companies/{company_id}/admins/{user_id}")
+def remove_company_admin(company_id: str, user_id: str, db: Session = Depends(get_db),
+                         current_user: User = Depends(get_current_user)):
+    _require_admin(db, current_user)
+    if not _is_manager(db, current_user):
+        raise HTTPException(403, "Only a full manager can remove company admins")
+    cid = _uuid_or_404(company_id, "Company")
+    uid = _uuid_or_404(user_id, "User")
+    db.execute(text(
+        "DELETE FROM project_company_admins WHERE company_id = :c AND user_id = :u"
+    ), {"c": cid, "u": uid})
+    db.commit()
+    return {"removed": True}
 
 
 def _last_log(db: Session, s: SheetSource) -> Optional[SyncLog]:
@@ -118,21 +305,37 @@ def _source_out(db: Session, s: SheetSource) -> dict:
 
 class SheetSourceIn(BaseModel):
     sheet_url_or_id: str
+    company_id: Optional[str] = None   # required for per-company registration
 
 
 @router.post("/sheet-sources")
 def add_sheet_source(body: SheetSourceIn, db: Session = Depends(get_db),
                      current_user: User = Depends(get_current_user)):
     _require_admin(db, current_user)
-    source = SheetSource(id=uuid.uuid4(), module=MODULE, sheet_id=extract_sheet_id(body.sheet_url_or_id),
+    co_id: Optional[str] = None
+    if body.company_id:
+        co_id = _uuid_or_404(body.company_id, "Company")
+        if not db.execute(text("SELECT 1 FROM project_companies WHERE id = :id"), {"id": co_id}).scalar():
+            raise HTTPException(404, "Company not found")
+        # Company admins can only register their own company's sheet
+        if not _is_manager(db, current_user):
+            mine = db.execute(text(
+                "SELECT 1 FROM project_company_admins WHERE user_id = :u AND company_id = :c"
+            ), {"u": str(current_user.id), "c": co_id}).scalar()
+            if not mine:
+                raise HTTPException(403, "You can only register a sheet for your own company")
+    source = SheetSource(id=uuid.uuid4(), module=MODULE,
+                         sheet_id=extract_sheet_id(body.sheet_url_or_id),
                          label=LABEL, created_by=current_user.id)
+    if co_id:
+        source.company_id = co_id
     db.add(source)
     try:
         db.commit()
     except IntegrityError:
         db.rollback()
         raise HTTPException(status_code=400,
-                            detail="A projects sheet is already registered — remove it first to replace it")
+                            detail="A projects sheet is already registered for this company — remove it first to replace it")
     db.refresh(source)
     return _source_out(db, source)
 
@@ -140,8 +343,14 @@ def add_sheet_source(body: SheetSourceIn, db: Session = Depends(get_db),
 @router.get("/sheet-sources")
 def list_sheet_sources(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
     _require_access(db, current_user)
-    s = _source(db)
-    return [_source_out(db, s)] if s else []
+    sources = db.query(SheetSource).filter(SheetSource.module == MODULE).all()
+    # Company admins see only their company's sheets
+    if user_has_module(db, current_user, ADMIN_MODULE) and not _is_manager(db, current_user):
+        my_co = set(str(c) for c in db.execute(text(
+            "SELECT company_id FROM project_company_admins WHERE user_id = :u"
+        ), {"u": str(current_user.id)}).scalars().all())
+        sources = [s for s in sources if s.company_id and str(s.company_id) in my_co]
+    return [_source_out(db, s) for s in sources]
 
 
 @router.delete("/sheet-sources/{source_id}")
@@ -287,9 +496,22 @@ def items(db: Session = Depends(get_db), current_user: User = Depends(get_curren
     log = _last_log(db, s) if s else None
     person = None if scope is None else db.execute(
         text("SELECT name FROM project_owners WHERE user_id = :u"), {"u": str(current_user.id)}).scalar()
+    is_co_admin = user_has_module(db, current_user, ADMIN_MODULE) and not _is_manager(db, current_user)
+    co_ids = []
+    if is_co_admin:
+        co_ids = [str(c) for c in db.execute(text(
+            "SELECT company_id FROM project_company_admins WHERE user_id = :u"
+        ), {"u": str(current_user.id)}).scalars().all()]
     return {
         "rows": [_row_out(r) for r in rows],
-        "scope": {"all": scope is None, "person": person, "clients": None if scope is None else sorted(scope)},
+        "scope": {
+            "all": scope is None,
+            "viewer": _is_viewer(db, current_user),
+            "company_admin": is_co_admin,
+            "companies": co_ids,
+            "person": person,
+            "clients": None if scope is None else sorted(scope),
+        },
         "statuses": list(STATUSES),
         "sync": {"registered": s is not None,
                  "last_synced_at": log.synced_at.isoformat() if log and log.synced_at else None,
@@ -378,39 +600,98 @@ def _get_live(db: Session, item_id: str):
 @router.post("/items")
 def create_item(body: ProjectIn, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
     _require_access(db, current_user)
+    _require_write(db, current_user)
     scope = _scope(db, current_user)
     p = _params(db, body)
     _check_client(scope, p["client"])
     _register_names(db, {p["client"]}, {p["owner"]} if p["owner"] else set(), current_user.id)
+    # Derive company_id from the client master
+    co_id = db.execute(text(
+        "SELECT company_id FROM project_clients WHERE LOWER(name) = LOWER(:n)"
+    ), {"n": p["client"]}).scalar()
     new_id = str(uuid.uuid4())
     db.execute(text("""
         INSERT INTO project_items (id, client, project, activity, type, status, timeline, owner, remarks,
-                                   closure_deadline, final_status, created_by, updated_by, updated_at)
+                                   closure_deadline, final_status, company_id, created_by, updated_by, updated_at)
         VALUES (:id, :client, :project, :activity, :type, :status, :timeline, :owner, :remarks,
-                :closure_deadline, :final_status, :uid, :uid, NOW())
-    """), {**p, "id": new_id, "uid": str(current_user.id)})
+                :closure_deadline, :final_status, :co_id, :uid, :uid, NOW())
+    """), {**p, "id": new_id, "co_id": str(co_id) if co_id else None, "uid": str(current_user.id)})
     db.commit()
-    return _row_out(_get_live(db, new_id))
+    row = _row_out(_get_live(db, new_id))
+
+    # Best-effort write-back: append to the company's sheet if one is registered
+    sheet_warning: Optional[str] = None
+    source = _source_for_client(db, p["client"])
+    if source:
+        new_row_num = sheet_append_row(source.sheet_id, p["client"], p)
+        if new_row_num:
+            # Store import_key so future edits can find this row
+            new_key = f"{source.sheet_id}:{p['client']}:{new_row_num}"[:300]
+            db.execute(text(
+                "UPDATE project_items SET import_key = :k, sheet_row = :r WHERE id = :id"
+            ), {"k": new_key, "r": new_row_num, "id": new_id})
+            db.commit()
+        else:
+            sheet_warning = "Project saved. Sheet write-back failed — check the service account has Editor access."
+
+    if sheet_warning:
+        row["_warning"] = sheet_warning
+    return row
 
 
 @router.put("/items/{item_id}")
 def update_item(item_id: str, body: ProjectIn, db: Session = Depends(get_db),
                 current_user: User = Depends(get_current_user)):
     _require_access(db, current_user)
+    _require_write(db, current_user)
     scope = _scope(db, current_user)
-    _check_client(scope, _get_live(db, item_id)["client"])
+    existing = _get_live(db, item_id)
+    _check_client(scope, existing["client"])
     p = _params(db, body)
     _check_client(scope, p["client"])
     _register_names(db, {p["client"]}, {p["owner"]} if p["owner"] else set(), current_user.id)
+    # Derive company_id if client changed
+    co_id = db.execute(text(
+        "SELECT company_id FROM project_clients WHERE LOWER(name) = LOWER(:n)"
+    ), {"n": p["client"]}).scalar()
     db.execute(text("""
         UPDATE project_items SET client = :client, project = :project, activity = :activity, type = :type,
                status = :status, timeline = :timeline, owner = :owner, remarks = :remarks,
                closure_deadline = :closure_deadline, final_status = :final_status,
-               updated_by = :uid, updated_at = NOW()
+               company_id = :co_id, updated_by = :uid, updated_at = NOW()
         WHERE id = :id AND deleted_at IS NULL
-    """), {**p, "id": item_id, "uid": str(current_user.id)})
+    """), {**p, "id": item_id, "co_id": str(co_id) if co_id else None, "uid": str(current_user.id)})
     db.commit()
-    return _row_out(_get_live(db, item_id))
+    row = _row_out(_get_live(db, item_id))
+
+    # Best-effort write-back
+    sheet_warning: Optional[str] = None
+    import_key = existing.get("import_key") if hasattr(existing, "get") else None
+    if not import_key:
+        import_key = db.execute(text(
+            "SELECT import_key FROM project_items WHERE id = :id"
+        ), {"id": item_id}).scalar()
+    if import_key and not str(import_key).startswith("sample:"):
+        ok = sheet_update_row(import_key, p)
+        if not ok:
+            sheet_warning = "Project saved. Sheet write-back failed — check the service account has Editor access."
+    elif not import_key:
+        # Portal-created row: append it to the sheet now
+        source = _source_for_client(db, p["client"])
+        if source:
+            new_row_num = sheet_append_row(source.sheet_id, p["client"], p)
+            if new_row_num:
+                new_key = f"{source.sheet_id}:{p['client']}:{new_row_num}"[:300]
+                db.execute(text(
+                    "UPDATE project_items SET import_key = :k, sheet_row = :r WHERE id = :id"
+                ), {"k": new_key, "r": new_row_num, "id": item_id})
+                db.commit()
+            else:
+                sheet_warning = "Project saved. Sheet write-back failed — check the service account has Editor access."
+
+    if sheet_warning:
+        row["_warning"] = sheet_warning
+    return row
 
 
 @router.delete("/items/{item_id}")
@@ -418,6 +699,7 @@ def delete_item(item_id: str, db: Session = Depends(get_db), current_user: User 
     """Soft delete: an imported row keeps its import key, so the next import
     does not bring it back."""
     _require_access(db, current_user)
+    _require_write(db, current_user)
     _check_client(_scope(db, current_user), _get_live(db, item_id)["client"])
     db.execute(text("UPDATE project_items SET deleted_at = NOW(), updated_by = :uid, updated_at = NOW() "
                     "WHERE id = :id"), {"id": item_id, "uid": str(current_user.id)})
@@ -475,6 +757,7 @@ def _plural(n: int, word: str) -> str:
 class ClientIn(BaseModel):
     name: str
     sort_order: Optional[int] = None
+    company_id: Optional[str] = None
 
 
 @router.get("/clients")
@@ -482,13 +765,18 @@ def list_clients(db: Session = Depends(get_db), current_user: User = Depends(get
     _require_access(db, current_user)
     scope = _scope(db, current_user)
     rows = db.execute(text("""
-        SELECT c.id, c.name, c.sort_order,
+        SELECT c.id, c.name, c.sort_order, c.company_id,
+               co.name AS company_name,
                COUNT(p.id) FILTER (WHERE p.deleted_at IS NULL) AS projects
         FROM project_clients c
+        LEFT JOIN project_companies co ON co.id = c.company_id
         LEFT JOIN project_items p ON p.client = c.name
-        GROUP BY c.id ORDER BY c.sort_order, LOWER(c.name)
+        GROUP BY c.id, c.name, c.sort_order, c.company_id, co.name
+        ORDER BY c.sort_order, LOWER(c.name)
     """)).mappings().all()
-    return [{**dict(r), "id": str(r["id"])} for r in rows if scope is None or r["name"] in scope]
+    return [{**dict(r), "id": str(r["id"]),
+             "company_id": str(r["company_id"]) if r["company_id"] else None}
+            for r in rows if scope is None or r["name"] in scope]
 
 
 @router.post("/clients")
@@ -497,15 +785,21 @@ def create_client(body: ClientIn, db: Session = Depends(get_db), current_user: U
     name = _clean_name(body.name, 80, "Client")
     order = body.sort_order if body.sort_order is not None else (
         db.execute(text("SELECT COALESCE(MAX(sort_order), 0) + 10 FROM project_clients")).scalar())
+    co_id: Optional[str] = None
+    if body.company_id:
+        co_id = _uuid_or_404(body.company_id, "Company")
+        if not db.execute(text("SELECT 1 FROM project_companies WHERE id = :id"), {"id": co_id}).scalar():
+            raise HTTPException(404, "Company not found")
     try:
-        new_id = db.execute(text("INSERT INTO project_clients (name, sort_order, created_by) "
-                                 "VALUES (:n, :o, :u) RETURNING id"),
-                            {"n": name, "o": order, "u": str(current_user.id)}).scalar()
+        new_id = db.execute(text(
+            "INSERT INTO project_clients (name, sort_order, company_id, created_by) "
+            "VALUES (:n, :o, :co, :u) RETURNING id"
+        ), {"n": name, "o": order, "co": co_id, "u": str(current_user.id)}).scalar()
         db.commit()
     except IntegrityError:
         db.rollback()
         raise HTTPException(status_code=400, detail=f"A client called '{name}' already exists")
-    return {"id": str(new_id), "name": name, "sort_order": order, "projects": 0}
+    return {"id": str(new_id), "name": name, "sort_order": order, "company_id": co_id, "projects": 0}
 
 
 @router.put("/clients/{client_id}")
@@ -513,20 +807,26 @@ def update_client(client_id: str, body: ClientIn, db: Session = Depends(get_db),
                   current_user: User = Depends(get_current_user)):
     _require_admin(db, current_user)
     cid = _uuid_or_404(client_id, "Client")
-    old = db.execute(text("SELECT name, sort_order FROM project_clients WHERE id = :id"), {"id": cid}).mappings().first()
+    old = db.execute(text("SELECT name, sort_order, company_id FROM project_clients WHERE id = :id"), {"id": cid}).mappings().first()
     if not old:
         raise HTTPException(status_code=404, detail="Client not found")
     name = _clean_name(body.name, 80, "Client")
     order = body.sort_order if body.sort_order is not None else old["sort_order"]
+    co_id: Optional[str] = None
+    if body.company_id:
+        co_id = _uuid_or_404(body.company_id, "Company")
+    elif "company_id" not in body.model_fields_set:
+        # Keep existing company_id if not explicitly sent
+        co_id = old.get("company_id")
     try:
-        db.execute(text("UPDATE project_clients SET name = :n, sort_order = :o WHERE id = :id"),
-                   {"n": name, "o": order, "id": cid})
+        db.execute(text("UPDATE project_clients SET name = :n, sort_order = :o, company_id = :co WHERE id = :id"),
+                   {"n": name, "o": order, "co": co_id, "id": cid})
         moved = _rename_everywhere(db, "client", old["name"], name)
         db.commit()
     except IntegrityError:
         db.rollback()
         raise HTTPException(status_code=400, detail=f"A client called '{name}' already exists")
-    return {"id": cid, "name": name, "sort_order": order, "projects_renamed": moved}
+    return {"id": cid, "name": name, "sort_order": order, "company_id": co_id, "projects_renamed": moved}
 
 
 @router.delete("/clients/{client_id}")

@@ -13,7 +13,7 @@ from models import User, UserModuleAccess, UserSheetSourceAccess, SheetSource
 # "projects_admin" is a door too: full OEM Dashboard rights (all clients, the
 # Clients & People lists, creating logins for responsible persons) without the
 # management role. It grants no data to the chatbot.
-VALID_MODULES = {"sales", "leads", "finance", "oe_network", "export", "projects", "projects_admin", "chat"}
+VALID_MODULES = {"sales", "leads", "finance", "oe_network", "export", "projects", "projects_admin", "projects_viewer", "chat"}
 
 
 def user_has_module(db: Session, user: User, module: str) -> bool:

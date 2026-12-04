@@ -16,6 +16,19 @@ import type { HealthLevel } from "../export/shared";
 export type Status = "Not Started" | "In Progress" | "On Hold" | "Delayed" | "Completed";
 export const STATUSES: Status[] = ["Not Started", "In Progress", "On Hold", "Delayed", "Completed"];
 
+/** One of AutoForm's group companies (RP, SRN, YS). */
+export interface Company { id: string; name: string; sort_order: number; clients: number; projects: number; has_sheet: boolean; source_id: string | null; }
+
+/** What the API tells the page about this user's access level. */
+export interface Scope {
+  all: boolean;           // true  = sees all data
+  viewer: boolean;        // true  = read-only (Reenu Singh, Siddharth Gandhi)
+  company_admin: boolean; // true  = admin of specific companies
+  companies: string[];    // company IDs they admin (empty when all=true or viewer)
+  person: string | null;  // name of the linked responsible person, if any
+  clients: string[] | null; // client names for per-person scope
+}
+
 export interface ProjectRow {
   client: string; project: string; activity: string | null; type: string | null;
   status: Status | null; timeline: string | null; owner: string | null;
@@ -136,11 +149,9 @@ export function takeaways(rows: Judged[]): string[] {
 }
 
 // ── Masters (pick-lists kept by the portal) ───────────────────────────────────
-export interface ClientMaster { id: string; name: string; sort_order: number; projects: number }
+export interface ClientMaster { id: string; name: string; sort_order: number; projects: number; company_id: string | null; company_name: string | null; }
 export interface OwnerMaster {
   id: string; name: string; phone: string | null; email: string | null; projects: number;
   user_id: string | null; user_name: string | null; user_email: string | null; client_ids: string[];
 }
 export interface UserOption { id: string; name: string; email: string; role: string }
-/** What the logged-in user may see: all = management; otherwise the person their login is linked to. */
-export interface Scope { all: boolean; person: string | null; clients: string[] | null }

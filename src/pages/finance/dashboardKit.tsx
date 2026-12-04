@@ -8,7 +8,7 @@
 // current mix as a donut, how that mix shifts over time as a stacked area, the
 // numbers + each line's mini-trend as a sparkline table, and what moved most as
 // a movers list — four different facts, never the same number replotted.
-import { createContext, useContext, useLayoutEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import {
   ResponsiveContainer, ComposedChart, Area, Bar, BarChart, Line, LineChart,
@@ -407,6 +407,27 @@ export const StickyLeadingContext = createContext<{ leading: ReactNode; top: num
   top: 68,
 });
 
+/** The View (Month / Quarter / Year) and Period picked on the Finance page, shared by every tab and every
+ *  company, so switching company or tab keeps what is being looked at. `view` null = each tab's own default;
+ *  `bucket` "" = the latest period. FinancePage provides it; without a provider each view keeps its own. */
+type FinancePeriod = { view: TrendView | null; bucket: string; setView: (v: TrendView) => void; setBucket: (b: string) => void };
+export const FinancePeriodContext = createContext<FinancePeriod | null>(null);
+
+export function useFinancePeriodState(): FinancePeriod {
+  const [view, setView] = useState<TrendView | null>(null);
+  const [bucket, setBucket] = useState("");
+  return useMemo(() => ({ view, bucket, setView, setBucket }), [view, bucket]);
+}
+
+/** A view's View and Period: the page's shared pick when there is one, else local state starting at `defaultView`. */
+export function useFinancePeriod(defaultView: TrendView) {
+  const shared = useContext(FinancePeriodContext);
+  const [localView, setLocalView] = useState<TrendView>(defaultView);
+  const [localBucket, setLocalBucket] = useState("");
+  if (shared) return { view: shared.view ?? defaultView, setView: shared.setView, bucket: shared.bucket, setBucket: shared.setBucket };
+  return { view: localView, setView: setLocalView, bucket: localBucket, setBucket: setLocalBucket };
+}
+
 /** Id of the element in the sidebar that DashboardControls renders into. */
 export const SIDEBAR_VIEW_SLOT = "sidebar-finance-view";
 /** Id of the sidebar element the company selector renders into (above the View controls). */
@@ -424,6 +445,14 @@ export function DashboardControls({ view, onView, labels, bucket, onBucket, lead
     filters?: ReactNode }) {
   const { leading: injected, top } = useContext(StickyLeadingContext);
   const lead = leading ?? injected;
+  const shared = useContext(FinancePeriodContext);
+  // Keep what is on screen — the View as well as the period — so another tab or company opens on the same month
+  // instead of its own default (Balance Sheet would otherwise open on Year and lose the picked month).
+  useEffect(() => {
+    if (!shared) return;
+    if (shared.view == null) shared.setView(view);
+    if (shared.bucket === "" && bucket) shared.setBucket(bucket);
+  }, [shared, view, bucket]);
 
   // The app's left sidebar has a slot under "Finance" (SIDEBAR_VIEW_SLOT). When it is
   // there, the View controls live in it as the Finance sub-items, so they never sit on
@@ -499,12 +528,29 @@ export function DashboardControls({ view, onView, labels, bucket, onBucket, lead
 // A solid header band between major dashboard sections — deliberately a level
 // ABOVE the white cards (dark fill, uppercase, accent bar) so a section reads as
 // clearly owning the cards beneath it, not blending in with card titles.
-export function SectionHeading({ children, accent = SOURCES_COLOR }: { children: ReactNode; accent?: string }) {
+/** A section's dark heading. It stays pinned under the page header while the page scrolls; the next section's
+ *  heading slides up over it (inside StickySection it is pushed out instead, when its section ends). */
+export function SectionHeading({ children, accent = SOURCES_COLOR, flush = false }: { children: ReactNode; accent?: string; flush?: boolean }) {
+  const { top } = useContext(StickyLeadingContext);
   return (
-    <div className="flex items-center gap-3 mt-5 px-4 py-3 rounded-xl bg-[#14161A] shadow-sm">
+    <div className={`sticky z-20 flex items-center gap-3 ${flush ? "" : "mt-5"} px-4 py-3 rounded-xl bg-[#14161A] shadow-sm`} style={{ top }}>
       <span className="w-1.5 h-5 rounded-full" style={{ background: accent }} />
       <h2 className="text-[13px] font-bold uppercase tracking-[0.14em] text-white">{children}</h2>
     </div>
+  );
+}
+
+/** A page section whose dark heading stays pinned under the page header while the section is on screen;
+ *  when the section ends, the next section's heading pushes it up and takes its place. */
+export function StickySection({ id, accent, title, children }: { id?: string; accent?: string; title: ReactNode; children: ReactNode }) {
+  const { top } = useContext(StickyLeadingContext);
+  return (
+    <section id={id} className="flex flex-col gap-6 mt-5" style={{ scrollMarginTop: top }}>
+      <div className="sticky z-20" style={{ top }}>
+        <SectionHeading accent={accent} flush>{title}</SectionHeading>
+      </div>
+      {children}
+    </section>
   );
 }
 

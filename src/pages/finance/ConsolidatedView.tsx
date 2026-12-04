@@ -15,7 +15,7 @@ import { useAuth } from "@/context/AuthContext";
 import Select from "@/components/ui/Select";
 import { FILTER_LABELS } from "@/components/ui/FilterBar";
 import {
-  DashboardControls, EmptyState, SectionHeading, bucketEndDate, bucketLabelsOf, bucketValue,
+  DashboardControls, EmptyState, StickySection, bucketEndDate, bucketLabelsOf, bucketValue, useFinancePeriod,
 } from "./dashboardKit";
 import type { TrendView } from "./aggregate";
 import {
@@ -54,7 +54,6 @@ const SECTIONS = [
   { id: "allco-wc", label: "Working Capital" },
   { id: "allco-ratios", label: "Key Ratios" },
 ];
-const anchor = (id: string) => <div id={id} className="scroll-mt-32 -mb-6" />;
 
 export default function ConsolidatedView({ refreshNonce = 0 }: { refreshNonce?: number }) {
   const { token } = useAuth();
@@ -68,8 +67,7 @@ export default function ConsolidatedView({ refreshNonce = 0 }: { refreshNonce?: 
   }, [group, groupList.groups]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [view, setView] = useState<TrendView>("monthly");
-  const [bucket, setBucket] = useState<string>("");
+  const { view, setView, bucket, setBucket } = useFinancePeriod("monthly");
 
   useEffect(() => {
     const ctrl = new AbortController();
@@ -198,183 +196,184 @@ export default function ConsolidatedView({ refreshNonce = 0 }: { refreshNonce?: 
           <button onClick={() => setGroup("")} className="font-semibold text-brand-orange hover:underline">Show all groups</button>
         </EmptyState>
       ) : (<>
-      {anchor("allco-overview")}
-      <SectionHeading accent={SOURCES_COLOR}>Overview · {group ? groupList.labelOf(group) : "All companies"} · {effBucket || "—"}</SectionHeading>
-      <OverviewSection companies={companies} view={view} bucket={effBucket} prevBucket={prevBucket}
-        groupName={group ? groupList.labelOf(group) : "All companies"} />
+      <StickySection id="allco-overview" accent={SOURCES_COLOR} title={<>Overview · {group ? groupList.labelOf(group) : "All companies"} · {effBucket || "—"}</>}>
+        <OverviewSection companies={companies} view={view} bucket={effBucket} prevBucket={prevBucket}
+          groupName={group ? groupList.labelOf(group) : "All companies"} />
+      </StickySection>
 
-      {anchor("allco-pl")}
-      <SectionHeading accent={REVENUE_COLOR}>Profit &amp; Loss · {effBucket || "—"}</SectionHeading>
-      <PlTrends companies={companies} view={view} bucket={effBucket} />
-      {!anyPl ? (
-        <PeriodEmpty what="P&L figures" bucket={effBucket} onJump={setBucket}
-          latest={latestOf(companies.flatMap((c) => c.pl.sales), "flow")} />
-      ) : (
-        <TableCard footer={
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-            <span>Classification = PAT Margin (PAT ÷ Sales) for {effBucket || "the period"}, banded:</span>
-            {MARGIN_BANDS.map((b) => (
-              <span key={b.key} className="inline-flex items-center gap-1.5">
-                <span className="w-3 h-3 rounded-sm" style={{ background: b.bg }} />
-                <span className="text-gray-600"><b>{b.label}</b> {b.range}</span>
-              </span>
-            ))}
-          </div>
-        }>
-          <thead>
-            <tr className="border-b border-[#EAE3D6] bg-[#FAF7F1]">
-              <Th align="left">Company</Th>
-              <Th>Sales</Th>
-              <Th>Gross Margin</Th>
-              <Th>PBITDA</Th>
-              <Th>PAT</Th>
-              <Th>PAT Margin</Th>
-              <Th align="center">Classification</Th>
-            </tr>
-          </thead>
-          <tbody>
-            {plRows.map((r, i) => (
-              <tr key={r.id} className={rowBg(i)}>
-                <CompanyTd label={r.label} rollup={r.rollup} />
-                <MoneyTd value={r.sales} />
-                <MoneyTd value={r.gross} />
-                <MoneyTd value={r.pbitda} />
-                <MoneyTd value={r.pat} />
-                <td className="px-4 py-3 text-right text-[13px] font-bold tabular-nums"
-                  style={{ color: r.margin == null ? NEUTRAL_COLOR : r.margin >= 0 ? SUCCESS_COLOR : DANGER_COLOR }}>
-                  {r.margin == null ? "—" : `${r.margin.toFixed(1)}%`}
-                </td>
-                <td className="px-4 py-3 text-center whitespace-nowrap">
-                  {r.band ? (
-                    <span className="inline-block min-w-[80px] rounded-md px-2 py-0.5 text-[11px] font-bold"
-                      style={{ background: r.band.bg, color: r.band.fg }}>{r.band.label}</span>
-                  ) : <span className="text-[11px] font-medium text-gray-400">—</span>}
-                </td>
+      <StickySection id="allco-pl" accent={REVENUE_COLOR} title={<>Profit &amp; Loss · {effBucket || "—"}</>}>
+        <PlTrends companies={companies} view={view} bucket={effBucket} />
+        {!anyPl ? (
+          <PeriodEmpty what="P&L figures" bucket={effBucket} onJump={setBucket}
+            latest={latestOf(companies.flatMap((c) => c.pl.sales), "flow")} />
+        ) : (
+          <TableCard footer={
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+              <span>Classification = PAT Margin (PAT ÷ Sales) for {effBucket || "the period"}, banded:</span>
+              {MARGIN_BANDS.map((b) => (
+                <span key={b.key} className="inline-flex items-center gap-1.5">
+                  <span className="w-3 h-3 rounded-sm" style={{ background: b.bg }} />
+                  <span className="text-gray-600"><b>{b.label}</b> {b.range}</span>
+                </span>
+              ))}
+            </div>
+          }>
+            <thead>
+              <tr className="border-b border-[#EAE3D6] bg-[#FAF7F1]">
+                <Th align="left">Company</Th>
+                <Th>Sales</Th>
+                <Th>Gross Margin</Th>
+                <Th>PBITDA</Th>
+                <Th>PAT</Th>
+                <Th>PAT Margin</Th>
+                <Th align="center">Classification</Th>
               </tr>
-            ))}
-          </tbody>
-          {plTotalled.length > 0 && (
-            <tfoot>
-              <tr className={TOTAL_ROW}>
-                <TotalLabelTd count={plTotalled.length} excluded={plRows.length - plTotalled.length} />
-                <TotalMoneyTd {...plTotals.sales} of={plTotalled.length} />
-                <TotalMoneyTd {...plTotals.gross} of={plTotalled.length} />
-                <TotalMoneyTd {...plTotals.pbitda} of={plTotalled.length} />
-                <TotalMoneyTd {...plTotals.pat} of={plTotalled.length} />
-                <td className="px-4 py-3 text-right text-[13px] font-bold tabular-nums"
-                  style={{ color: plTotalMargin == null ? NEUTRAL_COLOR : plTotalMargin >= 0 ? SUCCESS_COLOR : DANGER_COLOR }}>
-                  {plTotalMargin == null ? "—" : `${(plTotalMargin * 100).toFixed(1)}%`}
-                </td>
-                <td className="px-4 py-3 text-center whitespace-nowrap">
-                  {plTotalBand ? (
-                    <span className="inline-block min-w-[80px] rounded-md px-2 py-0.5 text-[11px] font-bold"
-                      style={{ background: plTotalBand.bg, color: plTotalBand.fg }}>{plTotalBand.label}</span>
-                  ) : <span className="text-[11px] font-medium text-gray-400">—</span>}
-                </td>
-              </tr>
-            </tfoot>
-          )}
-        </TableCard>
-      )}
-
-      {anchor("allco-budget")}
-      <SectionHeading accent={REVENUE_COLOR}>Budget vs Actual · {effBucket || "—"}</SectionHeading>
-      <BudgetTrend companies={companies} view={view} bucket={effBucket} />
-      <BudgetSection companies={companies} view={view} bucket={effBucket} onJump={setBucket} />
-
-      <SectionHeading accent={DANGER_COLOR}>Income Tax Budget · close of {effBucket || "—"}</SectionHeading>
-      <IncomeTaxTrend companies={companies} view={view} bucket={effBucket} />
-      <IncomeTaxSection companies={companies} view={view} bucket={effBucket} onJump={setBucket} />
-
-      {anchor("allco-sales")}
-      <SectionHeading accent={REVENUE_COLOR}>Sales Account · {effBucket || "—"}</SectionHeading>
-      <SalesTrend companies={companies} view={view} bucket={effBucket} />
-      <SalesAccountSection companies={companies} view={view} bucket={effBucket} onJump={setBucket} />
-
-      {anchor("allco-bs")}
-      <SectionHeading accent={APPLICATION_COLOR}>Balance Sheet · close of {effBucket || "—"}</SectionHeading>
-      <BalanceSheetTrend companies={companies} view={view} bucket={effBucket} />
-      {!anyBs ? (
-        <PeriodEmpty what="balance-sheet figures" bucket={effBucket} onJump={setBucket}
-          latest={latestOf(companies.flatMap((c) => c.bs.sources ?? []), "stock")} />
-      ) : (
-        <TableCard footer={
-          <>A balance sheet is a snapshot: {bsAsAt ? `every company as at ${asAtText(bsAsAt)}, the close of ${effBucket}` :
-            `each company at the last month it reported in ${effBucket} — the dates differ, so each row shows its own`}.</>
-        }>
-          <thead>
-            <tr className="border-b border-[#EAE3D6] bg-[#FAF7F1]">
-              <Th align="left">Company</Th>
-              <Th>Sources of Funds</Th>
-              <Th>Application of Funds</Th>
-              <Th align="center">Balance Check</Th>
-              {!bsAsAt && <Th align="left">As at</Th>}
-            </tr>
-          </thead>
-          <tbody>
-            {bsRows.map((r, i) => {
-              // Same ₹1 tolerance the Balance Sheet tab's own check uses.
-              const balanced = r.gap != null && Math.abs(r.gap) < 1;
-              return (
+            </thead>
+            <tbody>
+              {plRows.map((r, i) => (
                 <tr key={r.id} className={rowBg(i)}>
                   <CompanyTd label={r.label} rollup={r.rollup} />
-                  <MoneyTd value={r.sources} />
-                  <MoneyTd value={r.application} />
+                  <MoneyTd value={r.sales} />
+                  <MoneyTd value={r.gross} />
+                  <MoneyTd value={r.pbitda} />
+                  <MoneyTd value={r.pat} />
+                  <td className="px-4 py-3 text-right text-[13px] font-bold tabular-nums"
+                    style={{ color: r.margin == null ? NEUTRAL_COLOR : r.margin >= 0 ? SUCCESS_COLOR : DANGER_COLOR }}>
+                    {r.margin == null ? "—" : `${r.margin.toFixed(1)}%`}
+                  </td>
                   <td className="px-4 py-3 text-center whitespace-nowrap">
-                    {r.gap == null ? (
-                      <span className="text-[11px] font-medium text-gray-400">—</span>
-                    ) : (
+                    {r.band ? (
+                      <span className="inline-block min-w-[80px] rounded-md px-2 py-0.5 text-[11px] font-bold"
+                        style={{ background: r.band.bg, color: r.band.fg }}>{r.band.label}</span>
+                    ) : <span className="text-[11px] font-medium text-gray-400">—</span>}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+            {plTotalled.length > 0 && (
+              <tfoot>
+                <tr className={TOTAL_ROW}>
+                  <TotalLabelTd count={plTotalled.length} excluded={plRows.length - plTotalled.length} />
+                  <TotalMoneyTd {...plTotals.sales} of={plTotalled.length} />
+                  <TotalMoneyTd {...plTotals.gross} of={plTotalled.length} />
+                  <TotalMoneyTd {...plTotals.pbitda} of={plTotalled.length} />
+                  <TotalMoneyTd {...plTotals.pat} of={plTotalled.length} />
+                  <td className="px-4 py-3 text-right text-[13px] font-bold tabular-nums"
+                    style={{ color: plTotalMargin == null ? NEUTRAL_COLOR : plTotalMargin >= 0 ? SUCCESS_COLOR : DANGER_COLOR }}>
+                    {plTotalMargin == null ? "—" : `${(plTotalMargin * 100).toFixed(1)}%`}
+                  </td>
+                  <td className="px-4 py-3 text-center whitespace-nowrap">
+                    {plTotalBand ? (
+                      <span className="inline-block min-w-[80px] rounded-md px-2 py-0.5 text-[11px] font-bold"
+                        style={{ background: plTotalBand.bg, color: plTotalBand.fg }}>{plTotalBand.label}</span>
+                    ) : <span className="text-[11px] font-medium text-gray-400">—</span>}
+                  </td>
+                </tr>
+              </tfoot>
+            )}
+          </TableCard>
+        )}
+      </StickySection>
+
+      <StickySection id="allco-budget" accent={REVENUE_COLOR} title={<>Budget vs Actual · {effBucket || "—"}</>}>
+        <BudgetTrend companies={companies} view={view} bucket={effBucket} />
+        <BudgetSection companies={companies} view={view} bucket={effBucket} onJump={setBucket} />
+      </StickySection>
+
+      <StickySection accent={DANGER_COLOR} title={<>Income Tax Budget · close of {effBucket || "—"}</>}>
+        <IncomeTaxTrend companies={companies} view={view} bucket={effBucket} />
+        <IncomeTaxSection companies={companies} view={view} bucket={effBucket} onJump={setBucket} />
+      </StickySection>
+
+      <StickySection id="allco-sales" accent={REVENUE_COLOR} title={<>Sales Account · {effBucket || "—"}</>}>
+        <SalesTrend companies={companies} view={view} bucket={effBucket} />
+        <SalesAccountSection companies={companies} view={view} bucket={effBucket} onJump={setBucket} />
+      </StickySection>
+
+      <StickySection id="allco-bs" accent={APPLICATION_COLOR} title={<>Balance Sheet · close of {effBucket || "—"}</>}>
+        <BalanceSheetTrend companies={companies} view={view} bucket={effBucket} />
+        {!anyBs ? (
+          <PeriodEmpty what="balance-sheet figures" bucket={effBucket} onJump={setBucket}
+            latest={latestOf(companies.flatMap((c) => c.bs.sources ?? []), "stock")} />
+        ) : (
+          <TableCard footer={
+            <>A balance sheet is a snapshot: {bsAsAt ? `every company as at ${asAtText(bsAsAt)}, the close of ${effBucket}` :
+              `each company at the last month it reported in ${effBucket} — the dates differ, so each row shows its own`}.</>
+          }>
+            <thead>
+              <tr className="border-b border-[#EAE3D6] bg-[#FAF7F1]">
+                <Th align="left">Company</Th>
+                <Th>Sources of Funds</Th>
+                <Th>Application of Funds</Th>
+                <Th align="center">Balance Check</Th>
+                {!bsAsAt && <Th align="left">As at</Th>}
+              </tr>
+            </thead>
+            <tbody>
+              {bsRows.map((r, i) => {
+                // Same ₹1 tolerance the Balance Sheet tab's own check uses.
+                const balanced = r.gap != null && Math.abs(r.gap) < 1;
+                return (
+                  <tr key={r.id} className={rowBg(i)}>
+                    <CompanyTd label={r.label} rollup={r.rollup} />
+                    <MoneyTd value={r.sources} />
+                    <MoneyTd value={r.application} />
+                    <td className="px-4 py-3 text-center whitespace-nowrap">
+                      {r.gap == null ? (
+                        <span className="text-[11px] font-medium text-gray-400">—</span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full"
+                          style={{
+                            background: balanced ? `${SUCCESS_COLOR}14` : `${DANGER_COLOR}14`,
+                            color: balanced ? SUCCESS_COLOR : DANGER_COLOR,
+                          }}
+                          title={balanced ? "Sources = Application" : `Off by ${formatINR(Math.abs(r.gap))}`}>
+                          {balanced ? "✓ Balanced" : `✗ Off by ${formatCompact(Math.abs(r.gap))}`}
+                        </span>
+                      )}
+                    </td>
+                    {!bsAsAt && (
+                      <td className="px-4 py-3 text-left text-[12px] font-medium text-gray-500 whitespace-nowrap">{asAtText(r.asAt)}</td>
+                    )}
+                  </tr>
+                );
+              })}
+            </tbody>
+            {bsTotalled.length > 0 && (
+              <tfoot>
+                <tr className={TOTAL_ROW}>
+                  <TotalLabelTd count={bsTotalled.length} excluded={bsRows.length - bsTotalled.length} />
+                  <TotalMoneyTd value={bsTotal.values[0] ?? null} n={bsTotal.n} of={bsTotalled.length} />
+                  <TotalMoneyTd value={bsTotal.values[1] ?? null} n={bsTotal.n} of={bsTotalled.length} />
+                  <td className="px-4 py-3 text-center whitespace-nowrap">
+                    {bsTotalGap == null ? <span className="text-[11px] font-medium text-gray-400">—</span> : (
                       <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full"
                         style={{
-                          background: balanced ? `${SUCCESS_COLOR}14` : `${DANGER_COLOR}14`,
-                          color: balanced ? SUCCESS_COLOR : DANGER_COLOR,
+                          background: Math.abs(bsTotalGap) < 1 ? `${SUCCESS_COLOR}14` : `${DANGER_COLOR}14`,
+                          color: Math.abs(bsTotalGap) < 1 ? SUCCESS_COLOR : DANGER_COLOR,
                         }}
-                        title={balanced ? "Sources = Application" : `Off by ${formatINR(Math.abs(r.gap))}`}>
-                        {balanced ? "✓ Balanced" : `✗ Off by ${formatCompact(Math.abs(r.gap))}`}
+                        title={Math.abs(bsTotalGap) < 1 ? "Sources = Application" : `Off by ${formatINR(Math.abs(bsTotalGap))}`}>
+                        {Math.abs(bsTotalGap) < 1 ? "✓ Balanced" : `✗ Off by ${formatCompact(Math.abs(bsTotalGap))}`}
                       </span>
                     )}
                   </td>
-                  {!bsAsAt && (
-                    <td className="px-4 py-3 text-left text-[12px] font-medium text-gray-500 whitespace-nowrap">{asAtText(r.asAt)}</td>
-                  )}
+                  {!bsAsAt && <td />}
                 </tr>
-              );
-            })}
-          </tbody>
-          {bsTotalled.length > 0 && (
-            <tfoot>
-              <tr className={TOTAL_ROW}>
-                <TotalLabelTd count={bsTotalled.length} excluded={bsRows.length - bsTotalled.length} />
-                <TotalMoneyTd value={bsTotal.values[0] ?? null} n={bsTotal.n} of={bsTotalled.length} />
-                <TotalMoneyTd value={bsTotal.values[1] ?? null} n={bsTotal.n} of={bsTotalled.length} />
-                <td className="px-4 py-3 text-center whitespace-nowrap">
-                  {bsTotalGap == null ? <span className="text-[11px] font-medium text-gray-400">—</span> : (
-                    <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full"
-                      style={{
-                        background: Math.abs(bsTotalGap) < 1 ? `${SUCCESS_COLOR}14` : `${DANGER_COLOR}14`,
-                        color: Math.abs(bsTotalGap) < 1 ? SUCCESS_COLOR : DANGER_COLOR,
-                      }}
-                      title={Math.abs(bsTotalGap) < 1 ? "Sources = Application" : `Off by ${formatINR(Math.abs(bsTotalGap))}`}>
-                      {Math.abs(bsTotalGap) < 1 ? "✓ Balanced" : `✗ Off by ${formatCompact(Math.abs(bsTotalGap))}`}
-                    </span>
-                  )}
-                </td>
-                {!bsAsAt && <td />}
-              </tr>
-            </tfoot>
-          )}
-        </TableCard>
-      )}
+              </tfoot>
+            )}
+          </TableCard>
+        )}
+      </StickySection>
 
-      {anchor("allco-wc")}
-      <SectionHeading accent={APPLICATION_COLOR}>Working Capital · close of {effBucket || "—"}</SectionHeading>
-      <WorkingCapitalTrend companies={companies} view={view} bucket={effBucket} />
-      <WorkingCapitalSection companies={companies} view={view} bucket={effBucket} onJump={setBucket} />
+      <StickySection id="allco-wc" accent={APPLICATION_COLOR} title={<>Working Capital · close of {effBucket || "—"}</>}>
+        <WorkingCapitalTrend companies={companies} view={view} bucket={effBucket} />
+        <WorkingCapitalSection companies={companies} view={view} bucket={effBucket} onJump={setBucket} />
+      </StickySection>
 
-      {anchor("allco-ratios")}
-      <SectionHeading accent={SOURCES_COLOR}>Key Ratios · {effBucket || "—"}</SectionHeading>
-      <RatioTrend companies={companies} view={view} bucket={effBucket} />
-      <RatioScorecard companies={companies} view={view} bucket={effBucket} onJump={setBucket} />
+      <StickySection id="allco-ratios" accent={SOURCES_COLOR} title={<>Key Ratios · {effBucket || "—"}</>}>
+        <RatioTrend companies={companies} view={view} bucket={effBucket} />
+        <RatioScorecard companies={companies} view={view} bucket={effBucket} onJump={setBucket} />
+      </StickySection>
       </>)}
     </div>
   );

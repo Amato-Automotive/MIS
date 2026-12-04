@@ -6,7 +6,7 @@ import { useAuth } from "@/context/AuthContext";
 import {
   Card, KpiCard, DashboardControls, EmptyState, SectionHeading,
   buildTimeline, bucketValue, bucketLabelsOf, bucketChange,
-  type FinAnalytics, type FinGroup, type FinSubSection, type FinLineItem, type FinPoint,
+  type FinAnalytics, type FinGroup, type FinSubSection, type FinLineItem, type FinPoint, useFinancePeriod,
 } from "./dashboardKit";
 import {
   formatCompact, formatINR, formatKpi, SOURCES_COLOR, GROSS_PROFIT_COLOR, APPLICATION_COLOR,
@@ -234,8 +234,7 @@ export default function CashFlowView({ sheetSourceId, refreshNonce = 0 }: { shee
   const [data, setData] = useState<FinAnalytics | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [view, setView] = useState<TrendView>("monthly");
-  const [bucket, setBucket] = useState<string>("");
+  const { view, setView, bucket, setBucket } = useFinancePeriod("monthly");
 
   useEffect(() => {
     let alive = true;

@@ -2,8 +2,9 @@ import { useEffect, useMemo, useState } from "react";
 import { useAuth } from "@/context/AuthContext";
 import {
   KpiCard, MoneyTrendCard, GroupBlock, DashboardControls, EmptyState, RatiosPanel,
-  CashCycleCard, ReconciliationPanel, WatchListCard, SectionHeading, AgingPanel, bucketLabelsOf, bucketChange, bucketEndDate, bucketPercent, fmtAsAt,
-  type FinAnalytics, type FinGroup, type FinPoint,
+  CashCycleCard, ReconciliationPanel, WatchListCard, AgingPanel, bucketLabelsOf, bucketChange, bucketEndDate, bucketPercent, fmtAsAt,
+  type FinAnalytics, type FinGroup, type FinPoint, useFinancePeriod,
+ StickySection,
 } from "./dashboardKit";
 import type { TrendView } from "./aggregate";
 import { formatINR, formatKpi, SOURCES_COLOR, APPLICATION_COLOR, SUCCESS_COLOR, DANGER_COLOR } from "./format";
@@ -21,8 +22,7 @@ export default function BalanceSheetView({ sheetSourceId, refreshNonce = 0 }: { 
   const [data, setData] = useState<FinAnalytics | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [view, setView] = useState<TrendView>("yearly");
-  const [bucket, setBucket] = useState<string>("");
+  const { view, setView, bucket, setBucket } = useFinancePeriod("yearly");
 
   useEffect(() => {
     let alive = true;
@@ -107,12 +107,11 @@ export default function BalanceSheetView({ sheetSourceId, refreshNonce = 0 }: { 
         secondary={application} secondaryLabel="Application of Funds" view={view} bucket={effBucket} />
 
       {data.ratios && data.ratios.length > 0 && (
-        <>
-          <SectionHeading>Financial Health</SectionHeading>
+        <StickySection title={<>Financial Health</>}>
           <CashCycleCard ratios={data.ratios} view={view} bucket={effBucket} />
           <RatiosPanel ratios={data.ratios} view={view} bucket={effBucket} title="Balance Sheet Ratios" />
           {data.reconciliation && data.reconciliation.length > 0 && <ReconciliationPanel ties={data.reconciliation} bucket={effBucket} />}
-        </>
+        </StickySection>
       )}
 
       {data.groups.filter((g) => g.section_key !== "working_capital_aging").map((g) => (
@@ -123,10 +122,9 @@ export default function BalanceSheetView({ sheetSourceId, refreshNonce = 0 }: { 
         const aging = data.groups.find((g) => g.section_key === "working_capital_aging");
         if (!aging) return null;
         return (
-          <>
-            <SectionHeading accent={APPLICATION_COLOR}>Working Capital Aging</SectionHeading>
+          <StickySection accent={APPLICATION_COLOR} title={<>Working Capital Aging</>}>
             <AgingPanel group={aging} view={view} bucket={effBucket} />
-          </>
+          </StickySection>
         );
       })()}
     </div>

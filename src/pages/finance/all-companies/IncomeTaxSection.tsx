@@ -8,11 +8,12 @@ import { slugOf } from "../budgetMath";
 import { CompanyTd, MoneyTd, PeriodEmpty, TOTAL_ROW, TableCard, Th, TotalLabelTd, TotalMoneyTd, rowBg, type ConsolidatedCompany } from "./shared";
 import { sumTogether } from "./totals";
 
-// Keyed on the slug of the sheet's own label (spelling "Accumlated" included).
+// Keyed on the slug of the sheet's own label, in the sheet's order (the block as reworked in Nov 2026).
 export const INCOME_TAX_COLUMNS = [
-  { slug: "accumlated_pbt", label: "Accumulated PBT" },
-  { slug: "accumlated_income_tax", label: "Accumulated Income Tax" },
-  { slug: "tds_tcs_advance_tax_deposited", label: "TDS/TCS & Advance Tax Deposited" },
+  { slug: "projected_turnover_budget", label: "Projected Turnover (Budget)" },
+  { slug: "projected_pbt_budget", label: "Projected PBT (Budget)" },
+  { slug: "advance_tax_budget", label: "Advance Tax (Budget)" },
+  { slug: "tds_tcs_advance_tax_deposited", label: "TDS/TCS, Advance Tax Deposited" },
   { slug: "pending_tax_liability", label: "Pending Tax Liability" },
 ];
 
@@ -31,7 +32,7 @@ export default function IncomeTaxSection({ companies, view, bucket, onJump }:
     }),
   })), [withTax, view, bucket]);
 
-  // The four figures are tied (accumulated tax - tax deposited = tax pending), so
+  // The figures are tied (advance tax budgeted - tax deposited = tax pending), so
   // they are summed over the same companies - the total then ties as well.
   const totalled = rows.filter((r) => !r.rollup);
   const total = sumTogether(totalled.map((r) => r.values));
@@ -48,8 +49,8 @@ export default function IncomeTaxSection({ companies, view, bucket, onJump }:
 
   return (
     <TableCard footer={
-      <>A running position, so each company shows its last month in {bucket}, not a sum. Pending tax liability is the tax
-        accumulated so far less TDS/TCS and advance tax already deposited. Same reading as each company's Budget tab. The Total adds the four figures over the companies that report all of them.
+      <>A running position, so each company shows its last month in {bucket}, not a sum. Pending tax liability is the advance
+        tax budgeted less TDS/TCS and advance tax already deposited. Same reading as each company's Budget tab. The Total adds the five figures over the companies that report all of them.
         {without.length > 0 && <> No income tax block in the sheet yet: {without.join(", ")}.</>}</>
     }>
       <thead>

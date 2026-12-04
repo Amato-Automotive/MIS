@@ -10,18 +10,18 @@
 // Order is the order of a review: is it profitable, can it pay its bills, is cash
 // tied up in customers or stock, is it on budget, what tax is pending — then the
 // things that need attention, written out in words.
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useAuth } from "@/context/AuthContext";
 import {
   Card, DashboardControls, EmptyState, bucketEndDate, fmtAsAt, RAG, SectionHeading, bucketLabelsOf, bucketValue, cashCycle, cccStatus,
-  formatRatio, ratioReading, ratioVerdict,
+  formatRatio, ratioReading, ratioVerdict, useFinancePeriod, Sparkline,
 } from "./dashboardKit";
 import type { TrendView } from "./aggregate";
 import { DANGER_COLOR, SOURCES_COLOR, SUCCESS_COLOR, formatINR } from "./format";
 import { MARGIN_BANDS, classifyMargin, netPatMargin } from "./margin";
 import { slugOf } from "./budgetMath";
 import { fmtMoney, type ConsolidatedCompany } from "./all-companies/shared";
-import { StatTile, pctOf } from "./all-companies/OverviewSection";
+import { pctOf } from "./all-companies/OverviewSection";
 import TrendChart, { SERIES_COLORS, type TrendLine } from "./all-companies/TrendChart";
 import { companyPoints, labelsFor, marginByLabel, toMap } from "./all-companies/trends";
 import KpiCharts from "./KpiCharts";
@@ -49,8 +49,7 @@ export default function CompanyHighlights({ sheetSourceId, refreshNonce = 0 }: {
   const [company, setCompany] = useState<ConsolidatedCompany | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [view, setView] = useState<TrendView>("monthly");
-  const [bucket, setBucket] = useState("");
+  const { view, setView, bucket, setBucket } = useFinancePeriod("monthly");
 
   useEffect(() => {
     const ctrl = new AbortController();
@@ -121,6 +120,8 @@ function Body({ c, view, bucket, prev }: { c: ConsolidatedCompany; view: TrendVi
   const accSales = accumulated(c.pl.sales, accEnd);
   const accPbitda = accumulated(c.pl.pbitda, accEnd);
   const accPat = accumulated(c.pl.pat, accEnd);
+  const accMargin = accSales && accPat ? netPatMargin(accSales.value, accPat.value) : null;
+  const accBand = classifyMargin(accMargin);
 
   // Sparklines: the last few periods up to the picked one.
   const sparks = useMemo(() => {
@@ -151,6 +152,7 @@ function Body({ c, view, bucket, prev }: { c: ConsolidatedCompany; view: TrendVi
     return { ...col, value: it ? bucketValue(it.series, "stock", view, bucket) : null };
   });
   const taxOf = (slug: string) => tax.find((t) => t.slug === slug)?.value ?? null;
+  const taxAsAt = (c.budget?.tax.length ?? 0) > 0 ? bucketEndDate(c.budget!.tax.flatMap((li) => li.series), view, bucket) : null;
 
   // ── Ratios, judged against the benchmarks the Balance Sheet tab uses ─────────
   const ratios = useMemo(() => (c.ratios ?? []).flatMap((cat) => cat.items.map((it) => {
@@ -214,9 +216,9 @@ function Body({ c, view, bucket, prev }: { c: ConsolidatedCompany; view: TrendVi
     }
 
     // Tax
-    const pending = taxOf("pending_tax_liability"); const accrued = taxOf("accumlated_income_tax");
+    const pending = taxOf("pending_tax_liability"); const accrued = taxOf("advance_tax_budget");
     if (pending != null && pending > 0 && accrued != null && accrued > 0 && pending / accrued >= 0.25) {
-      n.push({ tone: "warn", title: `Tax of ${fmtMoney(pending)} still to be paid`, detail: `${Math.round((pending / accrued) * 100)}% of the ${fmtMoney(accrued)} accumulated so far has not been deposited.` });
+      n.push({ tone: "warn", title: `Tax of ${fmtMoney(pending)} still to be paid`, detail: `${Math.round((pending / accrued) * 100)}% of the ${fmtMoney(accrued)} advance tax budgeted has not been deposited.` });
     }
 
     // Anything else the benchmarks call a concern (skip what is already said above)
@@ -273,32 +275,65 @@ function Body({ c, view, bucket, prev }: { c: ConsolidatedCompany; view: TrendVi
   const hasBudget = budget.some((b) => b.pct != null);
   const hasTax = tax.some((t) => t.value != null);
 
-  const chip = (v: number | null, bg: string, fg: string) => (v == null ? null : { text: `${v.toFixed(1)}%`, bg, fg });
 
   return (
     <div className="flex flex-col gap-4">
       <SectionHeading accent={SOURCES_COLOR}>Highlights · {c.label} · {bucket}</SectionHeading>
 
-      <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3">
-        <StatTile label="Net Sales" value={fmtMoney(cur.sales)} exact={cur.sales != null ? formatINR(cur.sales) : undefined}
-          delta={changePct(cur.sales, old.sales)} vs={vs} accent={SERIES_COLORS[0]} spark={sparks.sales} />
-        <StatTile label="PBITDA" value={fmtMoney(cur.pbitda)} exact={cur.pbitda != null ? formatINR(cur.pbitda) : undefined}
-          delta={changePct(cur.pbitda, old.pbitda)} vs={vs} accent={SERIES_COLORS[3]} spark={sparks.pbitda}
-          badge={chip(pbitdaPct, `${SERIES_COLORS[3]}22`, "#8A5A00")} />
-        <StatTile label="PAT" value={fmtMoney(cur.pat)} exact={cur.pat != null ? formatINR(cur.pat) : undefined}
-          delta={changePct(cur.pat, old.pat)} vs={vs} accent={SERIES_COLORS[1]} spark={sparks.pat} />
-        <StatTile label="PAT Margin" value={margin == null ? "—" : `${(margin * 100).toFixed(1)}%`}
-          delta={marginPp} deltaUnit="pts" vs={vs} accent={band?.bg ?? SERIES_COLORS[6]} spark={sparks.margin}
-          badge={band ? { text: band.label, bg: band.bg, fg: band.fg } : null} />
-        <YearToDateTile sales={accSales} pbitda={accPbitda} pat={accPat} />
-        <StatTile label="Net Working Capital" value={fmtMoney(cur.nwc)} exact={cur.nwc != null ? formatINR(cur.nwc) : undefined}
-          delta={changePct(cur.nwc, old.nwc)} vs={vs} accent={SERIES_COLORS[6]} spark={sparks.nwc}
-          badge={currentRatio != null ? { text: `${currentRatio.toFixed(2)}× current`, bg: "#EEF1F5", fg: "#3B4654" } : null}
-          extras={[
-            { label: "Debtors", value: fmtMoney(cur.debtors), exact: cur.debtors != null ? formatINR(cur.debtors) : undefined },
-            { label: "Creditors", value: fmtMoney(cur.creditors), exact: cur.creditors != null ? formatINR(cur.creditors) : undefined },
-            { label: "Inventory", value: fmtMoney(cur.inventory), exact: cur.inventory != null ? formatINR(cur.inventory) : undefined },
+      <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3">
+        <Tile accent={SERIES_COLORS[0]} label="Net Sales">
+          <Figure value={cur.sales} spark={sparks.sales} color={SERIES_COLORS[0]} />
+          <Change d={changePct(cur.sales, old.sales)} unit="%" vs={prev} />
+          <Divider />
+          <Label chip={pbitdaPct != null ? <Chip bg={`${SERIES_COLORS[3]}22`} fg="#8A5A00" title="Share of Sales">{pbitdaPct.toFixed(1)}%</Chip> : null}>PBITDA</Label>
+          <Figure value={cur.pbitda} spark={sparks.pbitda} color={SERIES_COLORS[3]} />
+          <Change d={changePct(cur.pbitda, old.pbitda)} unit="%" vs={prev} />
+        </Tile>
+        <Tile accent={band?.bg ?? SERIES_COLORS[1]} label="PAT">
+          <Figure value={cur.pat} spark={sparks.pat} color={SERIES_COLORS[1]} />
+          <Change d={changePct(cur.pat, old.pat)} unit="%" vs={prev} />
+          <Divider />
+          <Label chip={band ? <Chip bg={band.bg} fg={band.fg}>{band.label}</Chip> : null}>PAT Margin</Label>
+          <Figure text={margin == null ? "—" : `${(margin * 100).toFixed(1)}%`} spark={sparks.margin} color={band?.bg ?? SERIES_COLORS[6]} />
+          <Change d={marginPp} unit=" pts" vs={prev} />
+        </Tile>
+        <Tile accent={SERIES_COLORS[2]} label={`Accumulated${accSales ? ` · ${accSales.name}` : ""}`}
+          sub={accSales ? `${monthYear(accSales.from, false)} – ${monthYear(accSales.to, true)} · as on ${fmtAsAt(accSales.to)}` : "No monthly figures this year"}>
+          <Label>Net Sales</Label>
+          <Figure value={accSales?.value ?? null} />
+          <Divider />
+          <Rows rows={[
+            { label: "PBITDA", value: accPbitda?.value ?? null, chip: accPbitda && accSales && accSales.value > 0
+              ? <Chip bg={`${SERIES_COLORS[3]}22`} fg="#8A5A00" title="Share of Sales">{((accPbitda.value / accSales.value) * 100).toFixed(1)}%</Chip> : null },
+            { label: "PAT", value: accPat?.value ?? null, chip: accMargin != null
+              ? <Chip bg={accBand?.bg ?? "#EEF1F5"} fg={accBand?.fg ?? "#3B4654"} title={accBand ? `PAT margin · ${accBand.label}` : "PAT margin"}>{(accMargin * 100).toFixed(1)}%</Chip> : null },
           ]} />
+        </Tile>
+        <Tile accent={SERIES_COLORS[6]} label="Net Working Capital">
+          <Figure value={cur.nwc} spark={sparks.nwc} color={SERIES_COLORS[6]} />
+          <Change d={changePct(cur.nwc, old.nwc)} unit="%" vs={prev} />
+          <Divider />
+          <Rows rows={[
+            { label: "Current ratio", text: currentRatio != null ? `${currentRatio.toFixed(2)}×` : "—" },
+            { label: "Inventory", value: cur.inventory },
+            { label: "Debtors", value: cur.debtors },
+            { label: "Creditors", value: cur.creditors },
+          ]} />
+        </Tile>
+        <Tile accent={SERIES_COLORS[4]} label="Income Tax Budget"
+          sub={tax.some((t) => t.value != null) && taxAsAt ? `as on ${fmtAsAt(taxAsAt)}` : "Not in this company's sheet for the period"}>
+          {tax.some((t) => t.value != null) && (
+            <div className="mt-1">
+              <Rows rows={[
+                { label: "Projected Turnover", value: taxOf("projected_turnover_budget") },
+                { label: "Projected PBT", value: taxOf("projected_pbt_budget") },
+                { label: "Advance Tax", value: taxOf("advance_tax_budget") },
+                { label: "TDS/TCS, Advance Tax Deposited", value: taxOf("tds_tcs_advance_tax_deposited") },
+                { label: "Pending Tax Liability", value: taxOf("pending_tax_liability") },
+              ]} />
+            </div>
+          )}
+        </Tile>
       </div>
       <p className="text-[11px] text-gray-500 -mt-1">
         {c.label}, {bucket}. Sales, PBITDA and PAT are the period's totals; cash, working capital and the balance sheet are the position at its close.
@@ -480,40 +515,72 @@ function accumulated(series: ConsolidatedCompany["pl"]["sales"], end: string | n
 const monthYear = (iso: string, withYear: boolean) =>
   new Date(iso + "T00:00:00Z").toLocaleDateString("en-GB", { month: "short", ...(withYear ? { year: "numeric" } : {}), timeZone: "UTC" });
 
-/** One card for the year so far: accumulated Net Sales and PBITDA, and the PAT margin they leave, as on the picked date. */
-function YearToDateTile({ sales, pbitda, pat }: { sales: Accumulated | null; pbitda: Accumulated | null; pat: Accumulated | null }) {
-  const any = sales ?? pbitda;
-  const share = sales && pbitda && sales.value > 0 ? (pbitda.value / sales.value) * 100 : null;
-  // The same colour classification the PAT Margin card uses, over the year's totals.
-  const margin = sales && pat ? netPatMargin(sales.value, pat.value) : null;
-  const band = classifyMargin(margin);
+
+// ── KPI card parts: one layout for all six cards, so labels, figures, changes and lists line up across the row ──
+
+/** A card: coloured strip, label (with an optional chip at the right), optional sub-line, then its content. */
+function Tile({ accent, label, chip, sub, children }: { accent: string; label: string; chip?: ReactNode; sub?: string; children: ReactNode }) {
   return (
-    <div className="relative bg-white border border-[#EAE3D6] rounded-2xl p-4 overflow-hidden">
-      <div className="absolute top-0 left-0 w-full h-[3px]" style={{ background: SERIES_COLORS[2] }} />
-      <div className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Accumulated{any ? ` · ${any.name}` : ""}</div>
-      <div className="text-[11px] text-gray-500 mt-0.5">
-        {any ? `${monthYear(any.from, false)} – ${monthYear(any.to, true)} · as on ${fmtAsAt(any.to)}` : "No monthly figures this year"}
-      </div>
-      <div className="mt-2 flex flex-col gap-2">
-        <div>
-          <div className="text-[10px] font-semibold uppercase tracking-wider text-gray-400">Net Sales</div>
-          <div className="text-xl font-bold text-gray-800 tracking-tight leading-tight" title={sales ? formatINR(sales.value) : undefined}>{sales ? fmtMoney(sales.value) : "—"}</div>
-        </div>
-        <div>
-          <div className="flex items-center gap-2">
-            <span className="text-[10px] font-semibold uppercase tracking-wider text-gray-400">PBITDA</span>
-            {share != null && <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-md" style={{ background: `${SERIES_COLORS[3]}22`, color: "#8A5A00" }}>{share.toFixed(1)}%</span>}
-          </div>
-          <div className="text-xl font-bold text-gray-800 tracking-tight leading-tight" title={pbitda ? formatINR(pbitda.value) : undefined}>{pbitda ? fmtMoney(pbitda.value) : "—"}</div>
-        </div>
-        <div>
-          <div className="flex items-center gap-2">
-            <span className="text-[10px] font-semibold uppercase tracking-wider text-gray-400">PAT margin</span>
-            {band && <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-md" style={{ background: band.bg, color: band.fg }}>{band.label}</span>}
-          </div>
-          <div className="text-xl font-bold text-gray-800 tracking-tight leading-tight" title={pat ? `PAT ${formatINR(pat.value)}` : undefined}>{margin == null ? "—" : `${(margin * 100).toFixed(1)}%`}</div>
-        </div>
-      </div>
+    <div className="relative bg-white border border-[#EAE3D6] rounded-2xl p-4 overflow-hidden flex flex-col">
+      <div className="absolute top-0 left-0 w-full h-[3px]" style={{ background: accent }} />
+      <Label chip={chip} strong>{label}</Label>
+      {sub && <div className="text-[11px] text-gray-500 -mt-0.5 mb-1 leading-snug">{sub}</div>}
+      {children}
     </div>
+  );
+}
+
+function Label({ children, chip, strong = false }: { children: ReactNode; chip?: ReactNode; strong?: boolean }) {
+  return (
+    <div className="flex items-start justify-between gap-2 min-h-[20px]">
+      <span className={`text-[10px] font-bold uppercase tracking-wider leading-snug ${strong ? "text-gray-500" : "text-gray-400"}`}>{children}</span>
+      {chip}
+    </div>
+  );
+}
+
+function Chip({ children, bg, fg, title }: { children: ReactNode; bg: string; fg: string; title?: string }) {
+  return <span className="shrink-0 text-[10px] font-bold px-1.5 py-0.5 rounded-md whitespace-nowrap" style={{ background: bg, color: fg }} title={title}>{children}</span>;
+}
+
+/** The card's figure, with its sparkline at the right on the same line. */
+function Figure({ value, text, spark, color, tone }: { value?: number | null; text?: string; spark?: number[]; color?: string; tone?: string }) {
+  return (
+    <div className="flex items-center justify-between gap-x-2 gap-y-1 flex-wrap">
+      <span className="text-[22px] font-bold tracking-tight leading-tight whitespace-nowrap" style={{ color: tone ?? "#1F2937" }}
+        title={value != null ? formatINR(value) : undefined}>{text ?? fmtMoney(value ?? null)}</span>
+      {spark && spark.length > 1 && <span className="shrink-0"><Sparkline values={spark} width={60} height={24} color={color} /></span>}
+    </div>
+  );
+}
+
+/** The change on the previous period, on one line. */
+function Change({ d, unit, vs }: { d: number | null; unit: "%" | " pts"; vs: string | null }) {
+  if (d == null) return <div className="text-[11px] text-gray-400 mt-0.5 whitespace-nowrap">no earlier period</div>;
+  return (
+    <div className="text-[11px] font-semibold mt-0.5 leading-snug" style={{ color: d >= 0 ? SUCCESS_COLOR : DANGER_COLOR }}>
+      <span className="whitespace-nowrap">{d >= 0 ? "▲" : "▼"} {Math.abs(d).toFixed(1)}{unit}</span>
+      {vs && <> <span className="text-gray-500 font-medium whitespace-nowrap">vs {vs}</span></>}
+    </div>
+  );
+}
+
+function Divider() {
+  return <div className="my-2.5 border-t border-[#F3EEE4]" />;
+}
+
+/** Name on the left, amount on the right — the same list style in every card. */
+function Rows({ rows }: { rows: { label: string; full?: string; value?: number | null; text?: string; chip?: ReactNode }[] }) {
+  return (
+    <dl className="flex flex-col gap-1.5">
+      {rows.map((r) => (
+        <div key={r.label} className="flex items-start justify-between gap-2 text-[12px] leading-snug" title={r.full}>
+          <dt className="flex items-center flex-wrap gap-x-1.5 gap-y-0.5 min-w-0 text-gray-500"><span>{r.label}</span>{r.chip}</dt>
+          <dd className="font-semibold tabular-nums text-gray-800 whitespace-nowrap" title={r.value != null ? formatINR(r.value) : undefined}>
+            {r.text ?? fmtMoney(r.value ?? null)}
+          </dd>
+        </div>
+      ))}
+    </dl>
   );
 }

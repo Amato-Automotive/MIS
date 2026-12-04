@@ -7,7 +7,7 @@ import { ResponsiveContainer, LineChart, Line, XAxis, YAxis, CartesianGrid, Tool
 import { useAuth } from "@/context/AuthContext";
 import {
   Card, DashboardControls, EmptyState, SectionHeading, bucketLabelsOf,
-  type FinAnalytics, type FinSubSection,
+  type FinAnalytics, type FinSubSection, useFinancePeriod,
 } from "./dashboardKit";
 import { buildColorMap, type TrendView } from "./aggregate";
 import { keepUpTo } from "./pickedPeriod";
@@ -151,8 +151,7 @@ export default function UnitEconomicsView({ sheetSourceId, refreshNonce = 0 }: {
   const [data, setData] = useState<FinAnalytics | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [view, setView] = useState<TrendView>("monthly");
-  const [bucket, setBucket] = useState<string>("");
+  const { view, setView, bucket, setBucket } = useFinancePeriod("monthly");
 
   useEffect(() => {
     const ctrl = new AbortController();

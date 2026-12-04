@@ -3,7 +3,7 @@ import { useAuth } from "@/context/AuthContext";
 import {
   KpiCard, MoneyTrendCard, GroupBlock, DashboardControls, EmptyState, ProfitBridgeCard, MarginTrendCard,
   RatiosPanel, WatchListCard, SectionHeading, bucketLabelsOf, bucketChange, bucketPercent, monthlyPercentBase,
-  type FinAnalytics, type FinGroup, type FinPoint,
+  type FinAnalytics, type FinGroup, type FinPoint, useFinancePeriod,
 } from "./dashboardKit";
 import type { TrendView } from "./aggregate";
 import { MarginClassCard } from "./MarginClassCard";
@@ -27,8 +27,7 @@ export default function ProfitLossView({ sheetSourceId, refreshNonce = 0 }: { sh
   const [data, setData] = useState<FinAnalytics | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [view, setView] = useState<TrendView>("monthly");
-  const [bucket, setBucket] = useState<string>("");
+  const { view, setView, bucket, setBucket } = useFinancePeriod("monthly");
 
   useEffect(() => {
     let alive = true;

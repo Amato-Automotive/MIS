@@ -18,7 +18,7 @@ import ConsolidatedView from "@/pages/finance/ConsolidatedView";
 import type { CompanyGroup } from "@/pages/finance/all-companies/shared";
 import CompanyGroupsManager from "@/pages/finance/CompanyGroupsManager";
 import { useCompanyGroups } from "@/pages/finance/useCompanyGroups";
-import { StickyLeadingContext, SIDEBAR_COMPANY_SLOT } from "@/pages/finance/dashboardKit";
+import { FinancePeriodContext, StickyLeadingContext, SIDEBAR_COMPANY_SLOT, useFinancePeriodState } from "@/pages/finance/dashboardKit";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
 
@@ -53,6 +53,8 @@ export default function FinancePage() {
   const [sources, setSources] = useState<SheetSourceItem[]>([]);
   const companyGroups = useCompanyGroups();
   const [selectedId, setSelectedId] = useState<string>("");
+  // One View and Period for every tab and company, so changing either keeps the month being looked at.
+  const period = useFinancePeriodState();
   const [activeTab, setActiveTab] = useState<Tab>("highlights");
   const [refreshNonce, setRefreshNonce] = useState(0); // bumped after a sync to refetch the active view
 
@@ -551,6 +553,7 @@ export default function FinancePage() {
         </div>
       )}
 
+      <FinancePeriodContext.Provider value={period}>
       <StickyLeadingContext.Provider value={{ leading: stickyCompanySelector, top: headerH + 8 }}>
         {isConsolidated && !onSheetsTab && <ConsolidatedView refreshNonce={refreshNonce} />}
         {!isConsolidated && selectedId && activeTab === "highlights" && <CompanyHighlights sheetSourceId={selectedId} refreshNonce={refreshNonce} />}
@@ -561,6 +564,7 @@ export default function FinancePage() {
         {!isConsolidated && selectedId && activeTab === "budget" && <BudgetView sheetSourceId={selectedId} refreshNonce={refreshNonce} />}
         {!isConsolidated && selectedId && activeTab === "unit_economics" && <UnitEconomicsView sheetSourceId={selectedId} refreshNonce={refreshNonce} />}
       </StickyLeadingContext.Provider>
+      </FinancePeriodContext.Provider>
 
       {isAdmin && onSheetsTab && (
         <div className="no-print">

@@ -4,9 +4,10 @@ import {
 } from "recharts";
 import { useAuth } from "@/context/AuthContext";
 import {
-  Card, KpiCard, DashboardControls, EmptyState, SectionHeading, UnitCostPanel,
+  Card, KpiCard, DashboardControls, EmptyState, UnitCostPanel,
   buildTimeline, bucketValue, bucketLabelsOf,
-  type FinAnalytics, type FinGroup, type FinLineItem, type FinPoint,
+  type FinAnalytics, type FinGroup, type FinLineItem, type FinPoint, useFinancePeriod,
+ StickySection,
 } from "./dashboardKit";
 import { SOURCES_COLOR, APPLICATION_COLOR, GRID_LINE_COLOR, AXIS_TEXT_COLOR } from "./format";
 import type { TrendView } from "./aggregate";
@@ -82,8 +83,7 @@ function UnitsSegmentBlock({ label, salesItems, prodItems, view, bucket }: {
   const made = bucketValue(prodTotal, "flow", view, bucket);
 
   return (
-    <>
-      <SectionHeading>{label ? `Units — ${label}` : "Units — Sales vs Production"}</SectionHeading>
+    <StickySection title={<>{label ? `Units — ${label}` : "Units — Sales vs Production"}</>}>
 
       <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
         <KpiCard label={`Units Sold · ${bucket}`} value={sold != null ? fmtQty(sold) : "—"} accent={SOURCES_COLOR} />
@@ -162,7 +162,7 @@ function UnitsSegmentBlock({ label, salesItems, prodItems, view, bucket }: {
           </table>
         </div>
       </Card>
-    </>
+    </StickySection>
   );
 }
 
@@ -171,8 +171,7 @@ export default function PlantOpsView({ sheetSourceId, refreshNonce = 0 }: { shee
   const [data, setData] = useState<FinAnalytics | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [view, setView] = useState<TrendView>("monthly");
-  const [bucket, setBucket] = useState<string>("");
+  const { view, setView, bucket, setBucket } = useFinancePeriod("monthly");
 
   useEffect(() => {
     let alive = true;
@@ -234,10 +233,9 @@ export default function PlantOpsView({ sheetSourceId, refreshNonce = 0 }: { shee
       ))}
 
       {!loading && !error && hasUnitCost && unitCostGroup && (
-        <>
-          <SectionHeading accent={APPLICATION_COLOR}>Average Unit Cost</SectionHeading>
+        <StickySection accent={APPLICATION_COLOR} title={<>Average Unit Cost</>}>
           <UnitCostPanel group={unitCostGroup} view={view} bucket={effBucket} />
-        </>
+        </StickySection>
       )}
 
       {!loading && !error && !hasUnits && !hasUnitCost && (

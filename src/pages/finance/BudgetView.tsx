@@ -9,8 +9,9 @@ import { useEffect, useMemo, useState } from "react";
 import { ResponsiveContainer, ComposedChart, Bar, Line, XAxis, YAxis, CartesianGrid, Tooltip } from "recharts";
 import { useAuth } from "@/context/AuthContext";
 import {
-  Card, DashboardControls, EmptyState, SectionHeading, bucketLabelsOf, bucketValue, mergedLabels, buildTimeline,
-  type FinAnalytics, type FinLineItem, type FinPoint,
+  Card, DashboardControls, EmptyState, bucketLabelsOf, bucketPercent, bucketValue, mergedLabels, buildTimeline,
+  type FinAnalytics, type FinLineItem, type FinPoint, useFinancePeriod,
+ StickySection,
 } from "./dashboardKit";
 import type { TrendView } from "./aggregate";
 import { keepUpTo } from "./pickedPeriod";
@@ -79,8 +80,7 @@ export default function BudgetView({ sheetSourceId, refreshNonce = 0 }: { sheetS
   const [data, setData] = useState<BudgetAnalytics | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [view, setView] = useState<TrendView>("monthly");
-  const [bucket, setBucket] = useState<string>("");
+  const { view, setView, bucket, setBucket } = useFinancePeriod("monthly");
   const [trendKey, setTrendKey] = useState<string>("");
 
   useEffect(() => {
@@ -172,8 +172,7 @@ export default function BudgetView({ sheetSourceId, refreshNonce = 0 }: { sheetS
       <DashboardControls view={view} onView={setView} labels={bucketLabels} bucket={effBucket} onBucket={setBucket} />
 
       {pnl.length > 0 && (
-        <>
-          <SectionHeading accent={REVENUE_COLOR}>Budget vs Actual · {effBucket || "—"}</SectionHeading>
+        <StickySection accent={REVENUE_COLOR} title={<>Budget vs Actual · {effBucket || "—"}</>}>
           {!pnlActualLabels.has(effBucket) && (
             <EmptyState>
               No actuals are in the sheet for {effBucket || "this period"} yet — only the budget is.
@@ -271,12 +270,11 @@ export default function BudgetView({ sheetSourceId, refreshNonce = 0 }: { sheetS
               </ResponsiveContainer>
             </Card>
           )}
-        </>
+        </StickySection>
       )}
 
       {units.length > 0 && (
-        <>
-          <SectionHeading accent={SOURCES_COLOR}>Sale Units · budget vs actual · {effBucket || "—"}</SectionHeading>
+        <StickySection accent={SOURCES_COLOR} title={<>Sale Units · budget vs actual · {effBucket || "—"}</>}>
           <Card title="Units sold against budget"
             note="Each product's actual sales units (§7 Units) against finance's budgeted units; the tick marks the budget.">
             <div className="flex flex-col gap-3 mt-1">
@@ -310,29 +308,30 @@ export default function BudgetView({ sheetSourceId, refreshNonce = 0 }: { sheetS
             )}
             <p className="text-[11px] text-gray-500 mt-4">Products with no budgeted units in the sheet (blank rows) are not shown.</p>
           </Card>
-        </>
+        </StickySection>
       )}
 
       {tax.length > 0 && taxLabels.length > 0 && (
-        <>
-          <SectionHeading accent={DANGER_COLOR}>Income Tax Budget · {effBucket || "—"}</SectionHeading>
+        <StickySection accent={DANGER_COLOR} title={<>Income Tax Budget · {effBucket || "—"}</>}>
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
             {tax.map((it) => {
               const v = bucketValue(it.series, "stock", view, effBucket);
+              const pct = v != null ? bucketPercent(it.series, view, effBucket, "stock") : null;
               return (
                 <div key={it.line_key} className="bg-white border border-[#EAE3D6] rounded-2xl p-4">
                   <div className="text-[10px] font-bold uppercase tracking-wider text-gray-500">{taxLabel(it)}</div>
                   <div className="text-2xl font-bold text-gray-800 tracking-tight mt-1" title={v != null ? formatINR(v) : undefined}>
                     {v != null ? formatKpi(v) : "—"}
                   </div>
+                  {pct != null && <div className="text-[11px] font-semibold text-gray-500 mt-0.5 tabular-nums">{sheetPct(pct)}</div>}
                 </div>
               );
             })}
           </div>
           <TableCard footer={
             <>Running position as finance keeps it in the sheet: a quarter or year shows its last month, not a sum.
-              Pending tax liability is the tax accumulated so far less TDS/TCS and advance tax already deposited.
-              The highlighted column is {effBucket}.</>
+              Pending tax liability is the advance tax budgeted less TDS/TCS and advance tax already deposited.
+              The small figure under each amount is the % the sheet gives beside it. The highlighted column is {effBucket}.</>
           }>
             <thead>
               <tr className="border-b border-[#EAE3D6] bg-[#FAF7F1]">
@@ -346,10 +345,12 @@ export default function BudgetView({ sheetSourceId, refreshNonce = 0 }: { sheetS
                   <td className="px-4 py-2.5 whitespace-nowrap text-[13px] font-semibold text-gray-800">{taxLabel(it)}</td>
                   {taxLabels.map((l) => {
                     const v = bucketValue(it.series, "stock", view, l);
+                    const pct = v != null ? bucketPercent(it.series, view, l, "stock") : null;
                     return (
                       <td key={l} className={`px-4 py-2.5 text-right text-[13px] tabular-nums ${l === effBucket ? "bg-[#F3EEE4]/60" : ""} ${v == null ? "text-gray-400" : "text-gray-800 font-semibold"}`}
                         title={v != null ? formatINR(v) : undefined}>
                         {fmtMoney(v)}
+                        {pct != null && <div className="text-[11px] font-medium text-gray-500">{sheetPct(pct)}</div>}
                       </td>
                     );
                   })}
@@ -357,12 +358,11 @@ export default function BudgetView({ sheetSourceId, refreshNonce = 0 }: { sheetS
               ))}
             </tbody>
           </TableCard>
-        </>
+        </StickySection>
       )}
 
       {cash.length > 0 && cashLabels.length > 0 && (
-        <>
-          <SectionHeading accent={APPLICATION_COLOR}>Cash Flow Budget</SectionHeading>
+        <StickySection accent={APPLICATION_COLOR} title={<>Cash Flow Budget</>}>
           <TableCard footer={
             <>Opening cash is the period's first month, closing cash its last; inflow, outflow and net flow add up the months.
               Rows are as finance writes them in the sheet — lines named “(Actual)” are finance's own actuals, the rest are the plan.
@@ -406,8 +406,13 @@ export default function BudgetView({ sheetSourceId, refreshNonce = 0 }: { sheetS
               ))}
             </tbody>
           </TableCard>
-        </>
+        </StickySection>
       )}
     </div>
   );
+}
+
+/** A % as the sheet gives it (a fraction, 0.07 = 7%), to two places so small tax shares (0.18%) still read. */
+function sheetPct(p: number): string {
+  return `${(p * 100).toFixed(2)}%`;
 }

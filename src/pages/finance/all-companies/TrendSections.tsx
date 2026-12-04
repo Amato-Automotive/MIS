@@ -199,9 +199,9 @@ export function IncomeTaxTrend({ companies, view, bucket }: Props) {
     <TrendChart title={`Income tax position over time${single ? ` · ${shortName(single)}` : ""}`} labels={labels} fixed={fixed}
       fmt={fmtMoney} selectedLabel={bucket}
       right={<CompanyPick value={single ? companyId : ""} companies={allEligible} onChange={setCompanyId} />}
-      note={<>{single ? <>{single.label}'s running tax position</> : <>The group's running tax position</>}: profit before tax accumulated
-        so far, the tax on it, what has been deposited (TDS/TCS and advance tax) and what is still owed. Each is a position at the period's end,
-        not a flow. The four lines add the same companies, so pending tax is always accumulated tax less tax deposited.
+      note={<>{single ? <>{single.label}'s running tax position</> : <>The group's running tax position</>}: the projected turnover and profit
+        before tax, the advance tax budgeted on it, what has been deposited (TDS/TCS and advance tax) and what is still owed. Each is a position at the
+        period's end, not a flow. The five lines add the same companies, so pending tax is always the advance tax budgeted less tax deposited.
         {single ? <> Pick “All companies” above for the group.</> : <> Pick a company above to see it on its own.</>}</>} />
   );
 }

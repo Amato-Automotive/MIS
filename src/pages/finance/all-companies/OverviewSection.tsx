@@ -124,6 +124,8 @@ export default function OverviewSection({ companies, view, bucket, prevBucket, g
   const picked = companyId ? rows.find((r) => r.c.id === companyId) ?? null : null;
   const scopeRows = picked ? [picked] : rows;
   const scopeName = picked ? picked.c.label : groupName;
+  // "All companies' Sales", "AMATO RPS's Sales".
+  const scopeOf = scopeName.endsWith("s") ? `${scopeName}'` : `${scopeName}'s`;
   const scoped = useMemo(() => (picked ? [picked.c] : eligible), [picked, eligible]);
 
   const sales = sumColumn(scopeRows.map((r) => r.sales));
@@ -213,12 +215,12 @@ export default function OverviewSection({ companies, view, bucket, prevBucket, g
   // Net working capital is Current assets − Current liabilities.
   const wcNet = wcCa != null && wcCl != null ? wcCa - wcCl : null;
   const wcBars = [
-    { name: "Net working capital", value: wcNet, fill: SERIES_COLORS[6] },
     { name: "Current assets", value: wcCa, fill: "#1F4E8C" },
     { name: "Current liabilities", value: wcCl, fill: "#8C2A2A" },
+    { name: "Net working capital", value: wcNet, fill: SERIES_COLORS[6] },
     { name: "Cash credit used", value: wcCashCredit, fill: "#8B8F97" },
   ].filter((d): d is { name: string; value: number; fill: string } => d.value != null);
-  // The pie is those two, and the centre is their difference.
+  // The pie is those two; the centre is net working capital (CA − CL). Cash credit is listed under it, not a slice.
   const wcPie = wcCa != null && wcCl != null ? [
     { name: "Current assets", full: "Current assets — what is owned", value: Math.max(0, wcCa), fill: "#1F4E8C" },
     { name: "Current liabilities", full: "Current liabilities — what is owed", value: Math.max(0, wcCl), fill: "#8C2A2A" },
@@ -366,7 +368,7 @@ export default function OverviewSection({ companies, view, bucket, prevBucket, g
       {/* Profit build-down | share of sales | net working capital */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         <Card title="From Sales to PAT" right={<ChartToggle value={funnelView} onChange={setFunnelView} />}
-          note={funnelView === "bars" ? `Each step of ${scopeName}'s profit, and what share of Sales it keeps.` : `Where each rupee of ${scopeName}'s Sales goes.`}>
+          note={funnelView === "bars" ? `Each step of ${scopeOf} profit, and what share of Sales it keeps.` : `Where each rupee of ${scopeOf} Sales goes.`}>
           {funnelView === "pie" ? (
             flowPie.length === 0 ? <EmptyState>Not enough figures to split Sales.</EmptyState>
               : <MiniDonut data={flowPie} centerLabel="Sales" centerValue={fmtMoney(fSales)} total={fSales ?? 0} />
@@ -395,7 +397,7 @@ export default function OverviewSection({ companies, view, bucket, prevBucket, g
 
         <Card title={picked ? `Share of Sales ${periodWord}wise` : "Share of Sales"} right={<div className="flex items-center gap-1.5 flex-wrap justify-end">{picked && <GrainToggle value={shareGrain} onChange={setShareGrain} />}<ChartToggle value={shareView} onChange={setShareView} /></div>}
           note={picked ? `${picked.c.label}'s Sales for the last ${periodSales.length} ${periodWord}s up to ${bucket || "the period"}; ${lastPeriod} is highlighted.`
-            : `How ${bucket || "the period"}'s Sales splits across ${groupName} companies.`}>
+            : `How ${bucket || "the period"}'s Sales splits across ${groupName === "All companies" ? "all companies" : `the ${groupName} companies`}.`}>
           {picked ? (
             periodSales.length === 0 ? <EmptyState>No Sales reported for this company.</EmptyState> : shareView === "bars" ? (
               <MiniBars data={periodSales} />
@@ -407,18 +409,18 @@ export default function OverviewSection({ companies, view, bucket, prevBucket, g
           ) : share.length === 0 ? <EmptyState>No Sales reported for this period.</EmptyState> : shareView === "bars" ? (
             <MiniBars data={shareBars} />
           ) : (
-            <MiniDonut data={share} centerLabel="Sales" centerValue={fmtMoney(sales.value)} total={salesTotal}
-              legend={ranked.map((r, i) => ({ key: r.c.id, name: shortName(r.c), full: r.c.label, value: r.sales as number, fill: i < 6 ? SERIES_COLORS[i] : "#B8B2A6" }))} />
+            <MiniDonut data={share} centerLabel="Sales" centerValue={fmtMoney(sales.value)} total={salesTotal} />
           )}
         </Card>
 
         <Card title="Net working capital" right={<ChartToggle value={nwcView} onChange={setNwcView} />}
-          note={nwcView === "bars" ? `${scopeName}'s current assets against its current liabilities at the close of ${bucket || "the period"}, the difference (net working capital), and the bank limit drawn (cash credit).` : `Net working capital = Current assets − Current liabilities, for ${scopeName} at the close of ${bucket || "the period"}.`}>
+          note={nwcView === "bars" ? `${scopeOf} current assets against its current liabilities at the close of ${bucket || "the period"}, the difference (net working capital), and the bank limit drawn (cash credit).` : `Net working capital = Current assets − Current liabilities, for ${scopeName} at the close of ${bucket || "the period"}.`}>
           {nwcView === "bars" ? (
             wcBars.length === 0 ? <EmptyState>No working-capital figures for this period.</EmptyState> : <MiniBars data={wcBars} />
           ) : (
             wcPie.length === 0 ? <EmptyState>No current-asset or current-liability figures for this period.</EmptyState>
-              : <MiniDonut data={wcPie} centerLabel="Net working capital" centerValue={fmtMoney(wcNet)} total={wcPie.reduce((t, d) => t + d.value, 0)} />
+              : <MiniDonut data={wcPie} centerLabel="NWC" centerValue={fmtMoney(wcNet)} total={wcPie.reduce((t, d) => t + d.value, 0)}
+                  extra={[{ name: "NWC (CA − CL)", value: wcNet }, { name: "Cash credit used", value: wcCashCredit }]} />
           )}
         </Card>
       </div>
@@ -623,13 +625,16 @@ function barLabel(p: { x?: number; y?: number; width?: number; height?: number; 
   );
 }
 
-/** A donut with its centre label and a legend giving each slice's amount and share. */
-function MiniDonut({ data, centerLabel, centerValue, total, legend }: {
+/** A compact donut with its legend beside it, sized so the three cards stay short enough to screenshot with the KPI tiles.
+ *  Names wrap rather than being cut off. `extra` lists related figures that are not slices (e.g. the centre's difference). */
+function MiniDonut({ data, centerLabel, centerValue, total, legend, extra }: {
   data: { name: string; full: string; value: number; fill: string }[];
   centerLabel: string; centerValue: string; total: number;
   legend?: { key: string; name: string; full: string; value: number; fill: string }[];
+  extra?: { name: string; value: number | null }[];
 }) {
   const rowsList = legend ?? data.map((d) => ({ key: d.name, ...d }));
+  const dense = rowsList.length > 7;
   const tip = (p: { active?: boolean; payload?: { payload: (typeof data)[number] }[] }) => {
     const d = p.active ? p.payload?.[0]?.payload : null;
     if (!d) return null;
@@ -642,27 +647,35 @@ function MiniDonut({ data, centerLabel, centerValue, total, legend }: {
   };
   return (
     <div className="flex items-center gap-3 mt-1">
-      <div className="relative shrink-0" style={{ width: 130, height: 130 }}>
+      <div className="relative shrink-0" style={{ width: 124, height: 124 }}>
         <ResponsiveContainer width="100%" height="100%">
           <PieChart>
-            <Pie data={data} dataKey="value" nameKey="name" innerRadius={38} outerRadius={61} paddingAngle={2} stroke="none" isAnimationActive={false}>
+            <Pie data={data} dataKey="value" nameKey="name" innerRadius={40} outerRadius={60} paddingAngle={2} stroke="none" isAnimationActive={false}>
               {data.map((d, i) => <Cell key={i} fill={d.fill} />)}
             </Pie>
             <Tooltip content={tip as never} wrapperStyle={{ zIndex: 50, outline: "none" }} allowEscapeViewBox={{ x: true, y: true }} />
           </PieChart>
         </ResponsiveContainer>
-        <div className="absolute inset-0 z-0 flex flex-col items-center justify-center pointer-events-none text-center px-4">
-          <span className="text-[10px] uppercase tracking-wider text-gray-500 font-bold leading-tight">{centerLabel}</span>
-          <span className="text-[13px] font-bold text-gray-800">{centerValue}</span>
+        <div className="absolute inset-0 z-0 flex flex-col items-center justify-center pointer-events-none text-center">
+          <span className="text-[9px] uppercase tracking-wider text-gray-500 font-bold leading-tight">{centerLabel}</span>
+          <span className="text-[12px] font-bold text-gray-800 leading-tight">{centerValue}</span>
         </div>
       </div>
-      <ul className="flex-1 min-w-0 flex flex-col gap-1.5 max-h-[150px] overflow-y-auto pr-1">
+      <ul className={`flex-1 min-w-0 flex flex-col ${dense ? "gap-0.5 text-[11px]" : "gap-1 text-[12px]"}`}>
         {rowsList.map((r) => (
-          <li key={r.key} className="flex items-center gap-2 text-[12px]" title={r.full}>
-            <span className="w-2.5 h-2.5 rounded-sm shrink-0" style={{ background: r.fill }} />
-            <span className="truncate text-gray-700">{r.name}</span>
-            <span className="ml-auto tabular-nums text-gray-500" title={formatINR(r.value)}>{fmtMoney(r.value)}</span>
-            <span className="w-12 text-right tabular-nums font-semibold text-gray-800">{total > 0 ? ((r.value / total) * 100).toFixed(1) : "—"}%</span>
+          <li key={r.key} className="flex items-start gap-1.5 leading-tight" title={`${r.full} · ${formatINR(r.value)}`}>
+            <span className="w-2 h-2 rounded-sm shrink-0 mt-[3px]" style={{ background: r.fill }} />
+            <span className="flex-1 min-w-0 text-gray-700 break-words">{r.name}</span>
+            <span className="tabular-nums text-gray-500 whitespace-nowrap">{fmtMoney(r.value)}</span>
+            <span className="w-11 text-right tabular-nums font-semibold text-gray-800 whitespace-nowrap">{total > 0 ? ((r.value / total) * 100).toFixed(1) : "—"}%</span>
+          </li>
+        ))}
+        {extra && extra.map((x, i) => (
+          <li key={x.name} className={`flex items-start gap-1.5 leading-tight ${i === 0 ? "pt-1 mt-0.5 border-t border-[#F3EEE4]" : ""}`}>
+            <span className="w-2 shrink-0" />
+            <span className="flex-1 font-semibold text-gray-700 whitespace-nowrap">{x.name}</span>
+            <span className="tabular-nums font-bold whitespace-nowrap" style={{ color: x.value != null && x.value < 0 ? DANGER_COLOR : "#1F2937" }}
+              title={x.value != null ? formatINR(x.value) : undefined}>{x.value != null ? fmtMoney(x.value) : "—"}</span>
           </li>
         ))}
       </ul>

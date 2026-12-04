@@ -354,7 +354,7 @@ export default function OverviewSection({ companies, view, bucket, prevBucket, g
         <StatTile label="PAT" value={fmtMoney(pat.value)} exact={pat.value != null ? formatINR(pat.value) : undefined}
           delta={change("pat", "pPat")} vs={vs} accent={SERIES_COLORS[1]} spark={sparks.pat} />
         <StatTile label="PAT Margin" value={margin == null ? "—" : `${(margin * 100).toFixed(1)}%`}
-          delta={marginPp} deltaUnit="pts" vs={vs} accent={band?.bg ?? SERIES_COLORS[6]} spark={sparks.margin}
+          delta={marginPp} deltaUnit="pts" vs={vs} accent={SERIES_COLORS[6]} spark={sparks.margin}
           badge={band ? { text: band.label, bg: band.bg, fg: band.fg } : null} />
         <StatTile label="Net Working Capital" value={fmtMoney(nwc.value)} exact={nwc.value != null ? formatINR(nwc.value) : undefined}
           delta={change("nwc", "pNwc")} vs={vs} accent={SERIES_COLORS[6]} spark={sparks.nwc} />

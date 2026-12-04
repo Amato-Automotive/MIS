@@ -26,7 +26,7 @@ import TrendChart, { SERIES_COLORS, type TrendLine } from "./all-companies/Trend
 import { companyPoints, labelsFor, marginByLabel, toMap } from "./all-companies/trends";
 import KpiCharts from "./KpiCharts";
 import { nwcSeries } from "./nwc";
-import { INCOME_TAX_COLUMNS } from "./all-companies/IncomeTaxSection";
+import { INCOME_TAX_COLUMNS, isTaxColumn } from "./all-companies/IncomeTaxSection";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
 const SPARK_POINTS = 7;
@@ -148,7 +148,7 @@ function Body({ c, view, bucket, prev }: { c: ConsolidatedCompany; view: TrendVi
     return { ...m, plan, actual, pct: plan != null && actual != null && plan > 0 ? (actual / plan) * 100 : null };
   });
   const tax = INCOME_TAX_COLUMNS.map((col) => {
-    const it = c.budget?.tax.find((li) => slugOf(li.line_key) === col.slug);
+    const it = c.budget?.tax.find((li) => isTaxColumn(col, li.line_key));
     return { ...col, value: it ? bucketValue(it.series, "stock", view, bucket) : null };
   });
   const taxOf = (slug: string) => tax.find((t) => t.slug === slug)?.value ?? null;
@@ -216,7 +216,7 @@ function Body({ c, view, bucket, prev }: { c: ConsolidatedCompany; view: TrendVi
     }
 
     // Tax
-    const pending = taxOf("pending_tax_liability"); const accrued = taxOf("advance_tax_budget");
+    const pending = taxOf("pending_tax_liability"); const accrued = taxOf("advance_tax_payable_budget");
     if (pending != null && pending > 0 && accrued != null && accrued > 0 && pending / accrued >= 0.25) {
       n.push({ tone: "warn", title: `Tax of ${fmtMoney(pending)} still to be paid`, detail: `${Math.round((pending / accrued) * 100)}% of the ${fmtMoney(accrued)} advance tax budgeted has not been deposited.` });
     }
@@ -289,12 +289,12 @@ function Body({ c, view, bucket, prev }: { c: ConsolidatedCompany; view: TrendVi
           <Figure value={cur.pbitda} spark={sparks.pbitda} color={SERIES_COLORS[3]} />
           <Change d={changePct(cur.pbitda, old.pbitda)} unit="%" vs={prev} />
         </Tile>
-        <Tile accent={band?.bg ?? SERIES_COLORS[1]} label="PAT">
+        <Tile accent={SERIES_COLORS[1]} label="PAT">
           <Figure value={cur.pat} spark={sparks.pat} color={SERIES_COLORS[1]} />
           <Change d={changePct(cur.pat, old.pat)} unit="%" vs={prev} />
           <Divider />
           <Label chip={band ? <Chip bg={band.bg} fg={band.fg}>{band.label}</Chip> : null}>PAT Margin</Label>
-          <Figure text={margin == null ? "—" : `${(margin * 100).toFixed(1)}%`} spark={sparks.margin} color={band?.bg ?? SERIES_COLORS[6]} />
+          <Figure text={margin == null ? "—" : `${(margin * 100).toFixed(1)}%`} spark={sparks.margin} color={SERIES_COLORS[6]} />
           <Change d={marginPp} unit=" pts" vs={prev} />
         </Tile>
         <Tile accent={SERIES_COLORS[2]} label={`Accumulated${accSales ? ` · ${accSales.name}` : ""}`}
@@ -305,8 +305,11 @@ function Body({ c, view, bucket, prev }: { c: ConsolidatedCompany; view: TrendVi
           <Rows rows={[
             { label: "PBITDA", value: accPbitda?.value ?? null, chip: accPbitda && accSales && accSales.value > 0
               ? <Chip bg={`${SERIES_COLORS[3]}22`} fg="#8A5A00" title="Share of Sales">{((accPbitda.value / accSales.value) * 100).toFixed(1)}%</Chip> : null },
-            { label: "PAT", value: accPat?.value ?? null, chip: accMargin != null
-              ? <Chip bg={accBand?.bg ?? "#EEF1F5"} fg={accBand?.fg ?? "#3B4654"} title={accBand ? `PAT margin · ${accBand.label}` : "PAT margin"}>{(accMargin * 100).toFixed(1)}%</Chip> : null },
+            // The margin as a plain figure, and its classification as its own label beside it.
+            { label: "PAT", value: accPat?.value ?? null, chip: accMargin != null ? (<>
+              <Chip bg={`${SERIES_COLORS[1]}22`} fg="#9A3412" title="PAT margin (share of Sales)">{(accMargin * 100).toFixed(1)}%</Chip>
+              {accBand && <Chip bg={accBand.bg} fg={accBand.fg} title="Classification">{accBand.label}</Chip>}
+            </>) : null },
           ]} />
         </Tile>
         <Tile accent={SERIES_COLORS[6]} label="Net Working Capital">
@@ -327,7 +330,7 @@ function Body({ c, view, bucket, prev }: { c: ConsolidatedCompany; view: TrendVi
               <Rows rows={[
                 { label: "Projected Turnover", value: taxOf("projected_turnover_budget") },
                 { label: "Projected PBT", value: taxOf("projected_pbt_budget") },
-                { label: "Advance Tax", value: taxOf("advance_tax_budget") },
+                { label: "Advance Tax Payable", value: taxOf("advance_tax_payable_budget") },
                 { label: "TDS/TCS, Advance Tax Deposited", value: taxOf("tds_tcs_advance_tax_deposited") },
                 { label: "Pending Tax Liability", value: taxOf("pending_tax_liability") },
               ]} />

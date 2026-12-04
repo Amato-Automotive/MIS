@@ -9,13 +9,20 @@ import { CompanyTd, MoneyTd, PeriodEmpty, TOTAL_ROW, TableCard, Th, TotalLabelTd
 import { sumTogether } from "./totals";
 
 // Keyed on the slug of the sheet's own label, in the sheet's order (the block as reworked in Nov 2026).
-export const INCOME_TAX_COLUMNS = [
+export const INCOME_TAX_COLUMNS: { slug: string; label: string; also?: string[] }[] = [
   { slug: "projected_turnover_budget", label: "Projected Turnover (Budget)" },
   { slug: "projected_pbt_budget", label: "Projected PBT (Budget)" },
-  { slug: "advance_tax_budget", label: "Advance Tax (Budget)" },
+  // Renamed in the sheet to "Advance tax Payable (Budget)" (Dec 2026), tab by tab — read either name as the same line.
+  { slug: "advance_tax_payable_budget", label: "Advance Tax Payable (Budget)", also: ["advance_tax_budget"] },
   { slug: "tds_tcs_advance_tax_deposited", label: "TDS/TCS, Advance Tax Deposited" },
   { slug: "pending_tax_liability", label: "Pending Tax Liability" },
 ];
+
+/** Whether a sheet line is this column — by its current name or an earlier one. */
+export function isTaxColumn(col: { slug: string; also?: string[] }, lineKey: string): boolean {
+  const k = slugOf(lineKey);
+  return k === col.slug || (col.also ?? []).includes(k);
+}
 
 export default function IncomeTaxSection({ companies, view, bucket, onJump }:
   { companies: ConsolidatedCompany[]; view: TrendView; bucket: string; onJump: (label: string) => void }) {
@@ -27,7 +34,7 @@ export default function IncomeTaxSection({ companies, view, bucket, onJump }:
     label: c.label,
     rollup: c.is_rollup,
     values: INCOME_TAX_COLUMNS.map((col) => {
-      const it = c.budget!.tax.find((li) => slugOf(li.line_key) === col.slug);
+      const it = c.budget!.tax.find((li) => isTaxColumn(col, li.line_key));
       return it ? bucketValue(it.series, "stock", view, bucket) : null;
     }),
   })), [withTax, view, bucket]);

@@ -18,7 +18,7 @@ import TrendChart, { COMPANY_KEY, SERIES_COLORS, TOTAL_INK, type TrendCandidate,
 import {
   companyPoints, labelsFor, marginByLabel, sumByLabel, sumTogetherByLabel, toMap, type LabelMap, type TrendPoint,
 } from "./trends";
-import { INCOME_TAX_COLUMNS } from "./IncomeTaxSection";
+import { INCOME_TAX_COLUMNS, isTaxColumn } from "./IncomeTaxSection";
 
 interface Props { companies: ConsolidatedCompany[]; view: TrendView; bucket: string }
 
@@ -188,7 +188,7 @@ export function IncomeTaxTrend({ companies, view, bucket }: Props) {
   // The group filter can remove the picked company; fall back to the group rather than an empty chart.
   const single = companyId !== "" && eligible.length === 1 ? eligible[0] : null;
   const perCompany = useMemo(() => eligible.map((c) => INCOME_TAX_COLUMNS.map((col) =>
-    toMap(c.budget!.tax.find((li) => slugOf(li.line_key) === col.slug)?.series, "stock", view))), [eligible, view]);
+    toMap(c.budget!.tax.find((li) => isTaxColumn(col, li.line_key))?.series, "stock", view))), [eligible, view]);
   const labels = useMemo(
     () => labelsFor(eligible.flatMap((c) => c.budget!.tax.map((li) => li.series)), "stock", view), [eligible, view]);
   const sums = useMemo(() => sumTogetherByLabel(labels, perCompany), [labels, perCompany]);

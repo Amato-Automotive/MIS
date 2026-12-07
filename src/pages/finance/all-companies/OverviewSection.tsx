@@ -365,6 +365,9 @@ export default function OverviewSection({ companies, view, bucket, prevBucket, g
         Net Working Capital is the position at the period's close.
       </p>
 
+      {/* Each KPI above, split by company */}
+      <CompanyKpiCharts rows={rows} pickedId={picked?.c.id ?? null} bucket={bucket} />
+
       {/* Profit build-down | share of sales | net working capital */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         <Card title="From Sales to PAT" right={<ChartToggle value={funnelView} onChange={setFunnelView} />}
@@ -596,19 +599,20 @@ function ChartToggle({ value, onChange }: { value: ChartKind; onChange: (v: Char
 }
 
 /** Horizontal bars, one per row, each labelled with its amount. */
-function MiniBars({ data }: { data: { name: string; value: number; fill: string }[] }) {
+function MiniBars({ data, rowH = 30, fmt = fmtMoney }: { data: { name: string; value: number; fill: string }[]; rowH?: number; fmt?: (v: number) => string }) {
+  const label = (p: Parameters<typeof barLabel>[0]) => barLabel({ ...p, fmt });
   return (
-    <div style={{ height: Math.max(170, data.length * 30 + 10) }} className="mt-1">
+    <div style={{ height: Math.max(170, data.length * rowH + 10) }} className="mt-1">
       <ResponsiveContainer width="100%" height="100%">
         <BarChart data={data} layout="vertical" margin={{ top: 2, right: 60, left: 0, bottom: 2 }}>
           <CartesianGrid stroke={GRID_LINE_COLOR} horizontal={false} />
           <XAxis type="number" hide />
           <YAxis type="category" dataKey="name" width={100} tick={{ fontSize: 11, fill: AXIS_TEXT_COLOR }} tickLine={false} axisLine={false} interval={0} />
-          <Tooltip formatter={(v: unknown) => [typeof v === "number" ? formatINR(v) : "—", "Amount"]} cursor={{ fill: "#00000008" }}
+          <Tooltip formatter={(v: unknown) => [typeof v === "number" ? (fmt === fmtMoney ? formatINR(v) : fmt(v)) : "—", fmt === fmtMoney ? "Amount" : "Value"]} cursor={{ fill: "#00000008" }}
             wrapperStyle={{ zIndex: 50, outline: "none" }} contentStyle={{ fontSize: 12, borderRadius: 10, border: "1px solid #EAE3D6" }} />
-          <Bar dataKey="value" radius={[0, 4, 4, 0]} barSize={16} isAnimationActive={false}>
+          <Bar dataKey="value" radius={[0, 4, 4, 0]} barSize={rowH >= 30 ? 16 : Math.max(8, rowH - 8)} isAnimationActive={false}>
             {data.map((d) => <Cell key={d.name} fill={d.value < 0 ? DANGER_COLOR : d.fill} />)}
-            <LabelList dataKey="value" content={barLabel as never} />
+            <LabelList dataKey="value" content={label as never} />
           </Bar>
         </BarChart>
       </ResponsiveContainer>
@@ -617,11 +621,11 @@ function MiniBars({ data }: { data: { name: string; value: number; fill: string 
 }
 
 /** A bar's amount, always to the right of the bar's far end — so a negative bar (which grows left from zero) never writes over the row names. */
-function barLabel(p: { x?: number; y?: number; width?: number; height?: number; value?: number }) {
+function barLabel(p: { x?: number; y?: number; width?: number; height?: number; value?: number; fmt?: (v: number) => string }) {
   if (p.value == null || p.x == null || p.y == null || p.width == null || p.height == null) return null;
   const end = Math.max(p.x, p.x + p.width);
   return (
-    <text x={end + 5} y={p.y + p.height / 2} dominantBaseline="middle" fontSize={11} fontWeight={700} fill="#374151">{fmtMoney(p.value)}</text>
+    <text x={end + 5} y={p.y + p.height / 2} dominantBaseline="middle" fontSize={11} fontWeight={700} fill="#374151">{(p.fmt ?? fmtMoney)(p.value)}</text>
   );
 }
 
@@ -694,5 +698,65 @@ function GrainToggle({ value, onChange }: { value: TrendView; onChange: (v: Tren
         </button>
       ))}
     </div>
+  );
+}
+
+/** The Overview's KPI cards split by company: one chart per KPI, each with its own Bars / Pie switch.
+ *  Roll-ups are left out (as in every total). A picked company is highlighted and the rest dimmed. */
+function CompanyKpiCharts({ rows, pickedId, bucket }: {
+  rows: { c: ConsolidatedCompany; sales: number | null; gross: number | null; pbitda: number | null; pat: number | null; nwc: number | null }[];
+  pickedId: string | null; bucket: string;
+}) {
+  const companies = rows.filter((r) => !r.c.is_rollup);
+  const kpis: { key: string; title: string; color: string; pie: boolean; fmt?: (v: number) => string; value: (r: (typeof companies)[number]) => number | null }[] = [
+    { key: "sales", title: "Net Sales", color: SERIES_COLORS[0], pie: true, value: (r) => r.sales },
+    { key: "gross", title: "Gross Margin", color: SERIES_COLORS[2], pie: true, value: (r) => r.gross },
+    { key: "pbitda", title: "PBITDA", color: SERIES_COLORS[3], pie: true, value: (r) => r.pbitda },
+    { key: "pat", title: "PAT", color: SERIES_COLORS[1], pie: true, value: (r) => r.pat },
+    { key: "margin", title: "PAT Margin", color: SERIES_COLORS[6], pie: false, fmt: (v) => `${v.toFixed(1)}%`,
+      value: (r) => { const m = netPatMargin(r.sales, r.pat); return m == null ? null : m * 100; } },
+    { key: "nwc", title: "Net Working Capital", color: SERIES_COLORS[5], pie: true, value: (r) => r.nwc },
+  ];
+  return (
+    <div>
+      <div className="text-[12px] font-bold text-gray-700 mb-2">By company · {bucket || "the period"}</div>
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+        {kpis.map((k) => <CompanyKpiChart key={k.key} k={k} companies={companies} pickedId={pickedId} />)}
+      </div>
+    </div>
+  );
+}
+
+function CompanyKpiChart({ k, companies, pickedId }: {
+  k: { title: string; color: string; pie: boolean; fmt?: (v: number) => string; value: (r: { c: ConsolidatedCompany; sales: number | null; gross: number | null; pbitda: number | null; pat: number | null; nwc: number | null }) => number | null };
+  companies: { c: ConsolidatedCompany; sales: number | null; gross: number | null; pbitda: number | null; pat: number | null; nwc: number | null }[];
+  pickedId: string | null;
+}) {
+  const [kind, setKind] = useState<ChartKind>("bars");
+  const shown = k.pie ? kind : "bars";
+  const vals = companies
+    .map((r) => ({ id: r.c.id, name: shortName(r.c), full: r.c.label, value: k.value(r) }))
+    .filter((d): d is { id: string; name: string; full: string; value: number } => d.value != null)
+    .sort((a, b) => b.value - a.value);
+  const bars = vals.map((d) => ({ name: d.name, value: d.value, fill: pickedId && d.id !== pickedId ? `${k.color}55` : k.color }));
+  // A pie only holds positive amounts: the six biggest, then the rest together.
+  const pos = vals.filter((d) => d.value > 0);
+  const losses = vals.filter((d) => d.value <= 0);
+  const head = pos.slice(0, 6).map((d, i) => ({ name: d.name, full: d.full, value: d.value, fill: SERIES_COLORS[i] }));
+  const rest = pos.slice(6);
+  const pie = rest.length > 0
+    ? [...head, { name: `Other ${rest.length}`, full: rest.map((d) => d.name).join(", "), value: rest.reduce((t, d) => t + d.value, 0), fill: "#B8B2A6" }]
+    : head;
+  const pieTotal = pie.reduce((t, d) => t + d.value, 0);
+  return (
+    <Card title={k.title} right={k.pie ? <ChartToggle value={kind} onChange={setKind} /> : undefined}
+      note={shown === "pie"
+        ? `Each company's share of the positive total${losses.length ? ` — left out: ${losses.map((d) => d.name).join(", ")} (zero or negative)` : ""}.`
+        : `${vals.length} ${vals.length === 1 ? "company" : "companies"}, largest first.${k.pie ? "" : " A margin is a ratio, so it is not shown as a pie."}`}>
+      {vals.length === 0 ? <EmptyState>No figures for this period.</EmptyState>
+        : shown === "bars" ? <MiniBars data={bars} rowH={20} fmt={k.fmt} />
+        : pie.length === 0 ? <EmptyState>No company has a positive figure to share out.</EmptyState>
+        : <MiniDonut data={pie} centerLabel="Total" centerValue={fmtMoney(pieTotal)} total={pieTotal} />}
+    </Card>
   );
 }

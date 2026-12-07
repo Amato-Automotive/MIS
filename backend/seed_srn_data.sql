@@ -1,6 +1,5 @@
--- SRN seed data — 29 rows from Dashboard Format.xlsx (v2: date cols nulled)
--- timeline and closure_deadline are DATE columns; Excel has text descriptions
--- so both are stored as NULL. Fill in via the portal UI.
+-- SRN seed data — 29 rows from Dashboard Format.xlsx (v3)
+-- status capped at 30 chars; overflow + timeline/closure stored in remarks.
 
 BEGIN;
 
@@ -36,181 +35,152 @@ BEGIN
   INSERT INTO project_items (client, project, activity, type, status, timeline, owner, remarks, closure_deadline, final_status)
     SELECT 'TATA', 'Sierra', 'Sierra Diggy Bag', 'RFI', 'Sample Submitted', NULL, 'Mr. Aman Singh', NULL, NULL, 'Open'
     WHERE NOT EXISTS (
-      SELECT 1 FROM project_items
-      WHERE client = 'TATA' AND project = 'Sierra' AND activity = 'Sierra Diggy Bag' AND deleted_at IS NULL
+      SELECT 1 FROM project_items WHERE client = 'TATA' AND project = 'Sierra' AND activity = 'Sierra Diggy Bag' AND deleted_at IS NULL
     );
   INSERT INTO project_items (client, project, activity, type, status, timeline, owner, remarks, closure_deadline, final_status)
     SELECT 'TATA', 'Sierra', 'Sierra Under Seat Bag', 'RFI', 'Sample Submitted', NULL, 'Mr. Aman Singh', NULL, NULL, 'Open'
     WHERE NOT EXISTS (
-      SELECT 1 FROM project_items
-      WHERE client = 'TATA' AND project = 'Sierra' AND activity = 'Sierra Under Seat Bag' AND deleted_at IS NULL
+      SELECT 1 FROM project_items WHERE client = 'TATA' AND project = 'Sierra' AND activity = 'Sierra Under Seat Bag' AND deleted_at IS NULL
     );
   INSERT INTO project_items (client, project, activity, type, status, timeline, owner, remarks, closure_deadline, final_status)
     SELECT 'TATA', 'Sierra', 'Sierra Front Armrest', 'RFI', 'Sample Submitted', NULL, 'Mr. Aman Singh', NULL, NULL, 'Open'
     WHERE NOT EXISTS (
-      SELECT 1 FROM project_items
-      WHERE client = 'TATA' AND project = 'Sierra' AND activity = 'Sierra Front Armrest' AND deleted_at IS NULL
+      SELECT 1 FROM project_items WHERE client = 'TATA' AND project = 'Sierra' AND activity = 'Sierra Front Armrest' AND deleted_at IS NULL
     );
   INSERT INTO project_items (client, project, activity, type, status, timeline, owner, remarks, closure_deadline, final_status)
     SELECT 'TATA', 'Sierra', 'Boot Organizer', 'RFI', 'Sample Submitted', NULL, 'Mr. Aman Singh', NULL, NULL, 'Open'
     WHERE NOT EXISTS (
-      SELECT 1 FROM project_items
-      WHERE client = 'TATA' AND project = 'Sierra' AND activity = 'Boot Organizer' AND deleted_at IS NULL
+      SELECT 1 FROM project_items WHERE client = 'TATA' AND project = 'Sierra' AND activity = 'Boot Organizer' AND deleted_at IS NULL
     );
   INSERT INTO project_items (client, project, activity, type, status, timeline, owner, remarks, closure_deadline, final_status)
-    SELECT 'TATA', 'Safari EV', '7D Mat Development', 'RFQ', 'Sample Development', NULL, 'Mr. Prince', 'Nov Third Week | Dec End', NULL, 'Open'
+    SELECT 'TATA', 'Safari EV', '7D Mat Development', 'RFQ', 'Sample Development', NULL, 'Mr. Prince', 'Timeline: Nov Third Week | Closure: Dec End', NULL, 'Open'
     WHERE NOT EXISTS (
-      SELECT 1 FROM project_items
-      WHERE client = 'TATA' AND project = 'Safari EV' AND activity = '7D Mat Development' AND deleted_at IS NULL
+      SELECT 1 FROM project_items WHERE client = 'TATA' AND project = 'Safari EV' AND activity = '7D Mat Development' AND deleted_at IS NULL
     );
   INSERT INTO project_items (client, project, activity, type, status, timeline, owner, remarks, closure_deadline, final_status)
-    SELECT 'TATA', 'Safari EV', 'Seat Organizer', 'RFI', 'Sample Development', NULL, 'Mr. Anil', 'Nov Third Week | Dec End', NULL, 'Open'
+    SELECT 'TATA', 'Safari EV', 'Seat Organizer', 'RFI', 'Sample Development', NULL, 'Mr. Anil', 'Timeline: Nov Third Week | Closure: Dec End', NULL, 'Open'
     WHERE NOT EXISTS (
-      SELECT 1 FROM project_items
-      WHERE client = 'TATA' AND project = 'Safari EV' AND activity = 'Seat Organizer' AND deleted_at IS NULL
+      SELECT 1 FROM project_items WHERE client = 'TATA' AND project = 'Safari EV' AND activity = 'Seat Organizer' AND deleted_at IS NULL
     );
   INSERT INTO project_items (client, project, activity, type, status, timeline, owner, remarks, closure_deadline, final_status)
-    SELECT 'TATA', 'Safari EV', 'Diggy Organizer', 'RFI', 'Sample Development', NULL, 'Mr. Anil', 'Nov Third Week | Dec End', NULL, 'Open'
+    SELECT 'TATA', 'Safari EV', 'Diggy Organizer', 'RFI', 'Sample Development', NULL, 'Mr. Anil', 'Timeline: Nov Third Week | Closure: Dec End', NULL, 'Open'
     WHERE NOT EXISTS (
-      SELECT 1 FROM project_items
-      WHERE client = 'TATA' AND project = 'Safari EV' AND activity = 'Diggy Organizer' AND deleted_at IS NULL
+      SELECT 1 FROM project_items WHERE client = 'TATA' AND project = 'Safari EV' AND activity = 'Diggy Organizer' AND deleted_at IS NULL
     );
   INSERT INTO project_items (client, project, activity, type, status, timeline, owner, remarks, closure_deadline, final_status)
-    SELECT 'TATA', 'Safari EV', 'Tissue Box', 'RFI', 'Sample Development', NULL, 'Mr. Aashish Diwedi', 'Nov Third Week | Dec End', NULL, 'Open'
+    SELECT 'TATA', 'Safari EV', 'Tissue Box', 'RFI', 'Sample Development', NULL, 'Mr. Aashish Diwedi', 'Timeline: Nov Third Week | Closure: Dec End', NULL, 'Open'
     WHERE NOT EXISTS (
-      SELECT 1 FROM project_items
-      WHERE client = 'TATA' AND project = 'Safari EV' AND activity = 'Tissue Box' AND deleted_at IS NULL
+      SELECT 1 FROM project_items WHERE client = 'TATA' AND project = 'Safari EV' AND activity = 'Tissue Box' AND deleted_at IS NULL
     );
   INSERT INTO project_items (client, project, activity, type, status, timeline, owner, remarks, closure_deadline, final_status)
-    SELECT 'TATA', 'Safari EV', 'Seat Belt', 'RFI', 'Sample Development', NULL, 'Mr. Ankit Verma', 'Nov Third Week | Dec End', NULL, 'Open'
+    SELECT 'TATA', 'Safari EV', 'Seat Belt', 'RFI', 'Sample Development', NULL, 'Mr. Ankit Verma', 'Timeline: Nov Third Week | Closure: Dec End', NULL, 'Open'
     WHERE NOT EXISTS (
-      SELECT 1 FROM project_items
-      WHERE client = 'TATA' AND project = 'Safari EV' AND activity = 'Seat Belt' AND deleted_at IS NULL
+      SELECT 1 FROM project_items WHERE client = 'TATA' AND project = 'Safari EV' AND activity = 'Seat Belt' AND deleted_at IS NULL
     );
   INSERT INTO project_items (client, project, activity, type, status, timeline, owner, remarks, closure_deadline, final_status)
-    SELECT 'TATA', 'Safari EV', 'Comfort Kit', 'RFI', 'Sample Development', NULL, 'Mr. Aashish Diwedi', 'Nov Third Week | Dec End', NULL, 'Open'
+    SELECT 'TATA', 'Safari EV', 'Comfort Kit', 'RFI', 'Sample Development', NULL, 'Mr. Aashish Diwedi', 'Timeline: Nov Third Week | Closure: Dec End', NULL, 'Open'
     WHERE NOT EXISTS (
-      SELECT 1 FROM project_items
-      WHERE client = 'TATA' AND project = 'Safari EV' AND activity = 'Comfort Kit' AND deleted_at IS NULL
+      SELECT 1 FROM project_items WHERE client = 'TATA' AND project = 'Safari EV' AND activity = 'Comfort Kit' AND deleted_at IS NULL
     );
   -- Honda 4W (3 rows)
   INSERT INTO project_items (client, project, activity, type, status, timeline, owner, remarks, closure_deadline, final_status)
-    SELECT 'Honda 4W', '3BT', 'Seat Cover', 'RFQ', 'MP Go Pending', NULL, 'Honda', 'Nov End | Nov End', NULL, 'Converted'
+    SELECT 'Honda 4W', '3BT', 'Seat Cover', 'RFQ', 'MP Go Pending', NULL, 'Honda', 'Timeline: Nov End | Closure: Nov End', NULL, 'Converted'
     WHERE NOT EXISTS (
-      SELECT 1 FROM project_items
-      WHERE client = 'Honda 4W' AND project = '3BT' AND activity = 'Seat Cover' AND deleted_at IS NULL
+      SELECT 1 FROM project_items WHERE client = 'Honda 4W' AND project = '3BT' AND activity = 'Seat Cover' AND deleted_at IS NULL
     );
   INSERT INTO project_items (client, project, activity, type, status, timeline, owner, remarks, closure_deadline, final_status)
-    SELECT 'Honda 4W', '3BT', 'Rear Seat Extender Cover', 'RFQ', 'Final Part Submission Pending', NULL, 'Ankit Verma', 'Nov First Week | Nov End', NULL, 'Converted'
+    SELECT 'Honda 4W', '3BT', 'Rear Seat Extender Cover', 'RFQ', 'Final Part Submission Pending', NULL, 'Ankit Verma', 'Timeline: Nov First Week | Closure: Nov End', NULL, 'Converted'
     WHERE NOT EXISTS (
-      SELECT 1 FROM project_items
-      WHERE client = 'Honda 4W' AND project = '3BT' AND activity = 'Rear Seat Extender Cover' AND deleted_at IS NULL
+      SELECT 1 FROM project_items WHERE client = 'Honda 4W' AND project = '3BT' AND activity = 'Rear Seat Extender Cover' AND deleted_at IS NULL
     );
   INSERT INTO project_items (client, project, activity, type, status, timeline, owner, remarks, closure_deadline, final_status)
-    SELECT 'Honda 4W', '-', 'Glove Box Organizer', 'RFI', 'Proto Sample Submission Pending', NULL, 'Ankit Verma', 'Nov First Week', NULL, 'Open'
+    SELECT 'Honda 4W', '-', 'Glove Box Organizer', 'RFI', 'Proto Sample Submission Pendin', NULL, 'Ankit Verma', 'Status: Proto Sample Submission Pending | Timeline: Nov First Week', NULL, 'Open'
     WHERE NOT EXISTS (
-      SELECT 1 FROM project_items
-      WHERE client = 'Honda 4W' AND project = '-' AND activity = 'Glove Box Organizer' AND deleted_at IS NULL
+      SELECT 1 FROM project_items WHERE client = 'Honda 4W' AND project = '-' AND activity = 'Glove Box Organizer' AND deleted_at IS NULL
     );
   -- TS Tech (1 rows)
   INSERT INTO project_items (client, project, activity, type, status, timeline, owner, remarks, closure_deadline, final_status)
-    SELECT 'TS Tech', '3BT', 'Embossing on Top 1', 'RFQ', 'Final Approval Pending', NULL, 'TS tech', 'Nov First Week | Nov First Week', NULL, 'Converted'
+    SELECT 'TS Tech', '3BT', 'Embossing on Top 1', 'RFQ', 'Final Approval Pending', NULL, 'TS tech', 'Timeline: Nov First Week | Closure: Nov First Week', NULL, 'Converted'
     WHERE NOT EXISTS (
-      SELECT 1 FROM project_items
-      WHERE client = 'TS Tech' AND project = '3BT' AND activity = 'Embossing on Top 1' AND deleted_at IS NULL
+      SELECT 1 FROM project_items WHERE client = 'TS Tech' AND project = '3BT' AND activity = 'Embossing on Top 1' AND deleted_at IS NULL
     );
   -- Hero (13 rows)
   INSERT INTO project_items (client, project, activity, type, status, timeline, owner, remarks, closure_deadline, final_status)
-    SELECT 'Hero', 'B1BS', 'BASIC PVC', NULL, 'feedback awaited', NULL, 'HERO', 'Dec Second Week | Dec Third Week', NULL, 'Open'
+    SELECT 'Hero', 'B1BS', 'BASIC PVC', NULL, 'feedback awaited', NULL, 'HERO', 'Timeline: Dec Second Week | Closure: Dec Third Week', NULL, 'Open'
     WHERE NOT EXISTS (
-      SELECT 1 FROM project_items
-      WHERE client = 'Hero' AND project = 'B1BS' AND activity = 'BASIC PVC' AND deleted_at IS NULL
+      SELECT 1 FROM project_items WHERE client = 'Hero' AND project = 'B1BS' AND activity = 'BASIC PVC' AND deleted_at IS NULL
     );
   INSERT INTO project_items (client, project, activity, type, status, timeline, owner, remarks, closure_deadline, final_status)
-    SELECT 'Hero', 'A2AA', 'Xpulse 200- grey/blk', NULL, 'Under approval', NULL, 'HERO', 'Dec Second Week | Dec Third Week', NULL, 'Open'
+    SELECT 'Hero', 'A2AA', 'Xpulse 200- grey/blk', NULL, 'Under approval', NULL, 'HERO', 'Timeline: Dec Second Week | Closure: Dec Third Week', NULL, 'Open'
     WHERE NOT EXISTS (
-      SELECT 1 FROM project_items
-      WHERE client = 'Hero' AND project = 'A2AA' AND activity = 'Xpulse 200- grey/blk' AND deleted_at IS NULL
+      SELECT 1 FROM project_items WHERE client = 'Hero' AND project = 'A2AA' AND activity = 'Xpulse 200- grey/blk' AND deleted_at IS NULL
     );
   INSERT INTO project_items (client, project, activity, type, status, timeline, owner, remarks, closure_deadline, final_status)
-    SELECT 'Hero', 'ACLA', 'Xtreme', NULL, 'Under approval', NULL, 'HERO', 'Dec Second Week | Dec Third Week', NULL, 'Open'
+    SELECT 'Hero', 'ACLA', 'Xtreme', NULL, 'Under approval', NULL, 'HERO', 'Timeline: Dec Second Week | Closure: Dec Third Week', NULL, 'Open'
     WHERE NOT EXISTS (
-      SELECT 1 FROM project_items
-      WHERE client = 'Hero' AND project = 'ACLA' AND activity = 'Xtreme' AND deleted_at IS NULL
+      SELECT 1 FROM project_items WHERE client = 'Hero' AND project = 'ACLA' AND activity = 'Xtreme' AND deleted_at IS NULL
     );
   INSERT INTO project_items (client, project, activity, type, status, timeline, owner, remarks, closure_deadline, final_status)
-    SELECT 'Hero', 'SPLENDOR+', 'XTEC2.0 BASIC', NULL, 'sample OK, Costing & drawing sent// Rework feedback receied on 30th October', NULL, 'Tarun', 'Nov Third Week | Dec First week', NULL, 'Open'
+    SELECT 'Hero', 'SPLENDOR+', 'XTEC2.0 BASIC', NULL, 'sample OK, Costing & drawing s', NULL, 'Tarun', 'Status: sample OK, Costing & drawing sent// Rework feedback receied on 30th October | Timeline: Nov Third Week | Closure: Dec First week', NULL, 'Open'
     WHERE NOT EXISTS (
-      SELECT 1 FROM project_items
-      WHERE client = 'Hero' AND project = 'SPLENDOR+' AND activity = 'XTEC2.0 BASIC' AND deleted_at IS NULL
+      SELECT 1 FROM project_items WHERE client = 'Hero' AND project = 'SPLENDOR+' AND activity = 'XTEC2.0 BASIC' AND deleted_at IS NULL
     );
   INSERT INTO project_items (client, project, activity, type, status, timeline, owner, remarks, closure_deadline, final_status)
-    SELECT 'Hero', 'SPLENDOR+', 'XTEC2.0 Psilver stripe', NULL, 'sample OK, Costing & drawing sent// Rework feedback receied on 30th October', NULL, 'Tarun', 'Nov Third Week | Dec First week', NULL, 'Open'
+    SELECT 'Hero', 'SPLENDOR+', 'XTEC2.0 Psilver stripe', NULL, 'sample OK, Costing & drawing s', NULL, 'Tarun', 'Status: sample OK, Costing & drawing sent// Rework feedback receied on 30th October | Timeline: Nov Third Week | Closure: Dec First week', NULL, 'Open'
     WHERE NOT EXISTS (
-      SELECT 1 FROM project_items
-      WHERE client = 'Hero' AND project = 'SPLENDOR+' AND activity = 'XTEC2.0 Psilver stripe' AND deleted_at IS NULL
+      SELECT 1 FROM project_items WHERE client = 'Hero' AND project = 'SPLENDOR+' AND activity = 'XTEC2.0 Psilver stripe' AND deleted_at IS NULL
     );
   INSERT INTO project_items (client, project, activity, type, status, timeline, owner, remarks, closure_deadline, final_status)
-    SELECT 'Hero', 'SPLENDOR+', 'Spl Edition revised', NULL, 'sample OK, Costing & drawing sent// Rework feedback receied on 30th October', NULL, 'Tarun', 'Nov Third Week | Dec First week', NULL, 'Open'
+    SELECT 'Hero', 'SPLENDOR+', 'Spl Edition revised', NULL, 'sample OK, Costing & drawing s', NULL, 'Tarun', 'Status: sample OK, Costing & drawing sent// Rework feedback receied on 30th October | Timeline: Nov Third Week | Closure: Dec First week', NULL, 'Open'
     WHERE NOT EXISTS (
-      SELECT 1 FROM project_items
-      WHERE client = 'Hero' AND project = 'SPLENDOR+' AND activity = 'Spl Edition revised' AND deleted_at IS NULL
+      SELECT 1 FROM project_items WHERE client = 'Hero' AND project = 'SPLENDOR+' AND activity = 'Spl Edition revised' AND deleted_at IS NULL
     );
   INSERT INTO project_items (client, project, activity, type, status, timeline, owner, remarks, closure_deadline, final_status)
-    SELECT 'Hero', 'SPLENDOR+', 'Flex fuel', NULL, 'sample OK, Costing & drawing sent// Rework feedback receied on 30th October', NULL, 'Tarun', 'Nov Third Week | Dec First week', NULL, 'Open'
+    SELECT 'Hero', 'SPLENDOR+', 'Flex fuel', NULL, 'sample OK, Costing & drawing s', NULL, 'Tarun', 'Status: sample OK, Costing & drawing sent// Rework feedback receied on 30th October | Timeline: Nov Third Week | Closure: Dec First week', NULL, 'Open'
     WHERE NOT EXISTS (
-      SELECT 1 FROM project_items
-      WHERE client = 'Hero' AND project = 'SPLENDOR+' AND activity = 'Flex fuel' AND deleted_at IS NULL
+      SELECT 1 FROM project_items WHERE client = 'Hero' AND project = 'SPLENDOR+' AND activity = 'Flex fuel' AND deleted_at IS NULL
     );
   INSERT INTO project_items (client, project, activity, type, status, timeline, owner, remarks, closure_deadline, final_status)
-    SELECT 'Hero', 'ADVA', 'VIDA BIKE', NULL, 'Tool DieGo awaited from Hero', NULL, 'HERO', 'Dec Second Week | Dec Third Week', NULL, 'Open'
+    SELECT 'Hero', 'ADVA', 'VIDA BIKE', NULL, 'Tool DieGo awaited from Hero', NULL, 'HERO', 'Timeline: Dec Second Week | Closure: Dec Third Week', NULL, 'Open'
     WHERE NOT EXISTS (
-      SELECT 1 FROM project_items
-      WHERE client = 'Hero' AND project = 'ADVA' AND activity = 'VIDA BIKE' AND deleted_at IS NULL
+      SELECT 1 FROM project_items WHERE client = 'Hero' AND project = 'ADVA' AND activity = 'VIDA BIKE' AND deleted_at IS NULL
     );
   INSERT INTO project_items (client, project, activity, type, status, timeline, owner, remarks, closure_deadline, final_status)
-    SELECT 'Hero', 'AEDA', 'Vida', NULL, 'Tool DieGo awaited from Hero', NULL, 'HERO', 'Dec Second Week | Dec Third Week', NULL, 'Open'
+    SELECT 'Hero', 'AEDA', 'Vida', NULL, 'Tool DieGo awaited from Hero', NULL, 'HERO', 'Timeline: Dec Second Week | Closure: Dec Third Week', NULL, 'Open'
     WHERE NOT EXISTS (
-      SELECT 1 FROM project_items
-      WHERE client = 'Hero' AND project = 'AEDA' AND activity = 'Vida' AND deleted_at IS NULL
+      SELECT 1 FROM project_items WHERE client = 'Hero' AND project = 'AEDA' AND activity = 'Vida' AND deleted_at IS NULL
     );
   INSERT INTO project_items (client, project, activity, type, status, timeline, owner, remarks, closure_deadline, final_status)
-    SELECT 'Hero', 'ACDA', 'Xpulse440', NULL, 'Low & High seat received. Pattern & sample ready by 5th Nov', NULL, 'Tarun', 'Dec Second Week | Dec Third Week', NULL, 'Open'
+    SELECT 'Hero', 'ACDA', 'Xpulse440', NULL, 'Low & High seat received. Patt', NULL, 'Tarun', 'Status: Low & High seat received. Pattern & sample ready by 5th Nov | Timeline: Dec Second Week | Closure: Dec Third Week', NULL, 'Open'
     WHERE NOT EXISTS (
-      SELECT 1 FROM project_items
-      WHERE client = 'Hero' AND project = 'ACDA' AND activity = 'Xpulse440' AND deleted_at IS NULL
+      SELECT 1 FROM project_items WHERE client = 'Hero' AND project = 'ACDA' AND activity = 'Xpulse440' AND deleted_at IS NULL
     );
   INSERT INTO project_items (client, project, activity, type, status, timeline, owner, remarks, closure_deadline, final_status)
-    SELECT 'Hero', 'A1AV', 'Splendor Gabru', NULL, 'Hold from Hero/ Tool ready', NULL, 'HERO', 'Dec Second Week | Dec Third Week', NULL, 'Open'
+    SELECT 'Hero', 'A1AV', 'Splendor Gabru', NULL, 'Hold from Hero/ Tool ready', NULL, 'HERO', 'Timeline: Dec Second Week | Closure: Dec Third Week', NULL, 'Open'
     WHERE NOT EXISTS (
-      SELECT 1 FROM project_items
-      WHERE client = 'Hero' AND project = 'A1AV' AND activity = 'Splendor Gabru' AND deleted_at IS NULL
+      SELECT 1 FROM project_items WHERE client = 'Hero' AND project = 'A1AV' AND activity = 'Splendor Gabru' AND deleted_at IS NULL
     );
   INSERT INTO project_items (client, project, activity, type, status, timeline, owner, remarks, closure_deadline, final_status)
-    SELECT 'Hero', 'ADTA', 'Hunter', NULL, 'Hold from Hero/ Tool ready', NULL, 'HERO', 'Dec Second Week | Dec Third Week', NULL, 'Open'
+    SELECT 'Hero', 'ADTA', 'Hunter', NULL, 'Hold from Hero/ Tool ready', NULL, 'HERO', 'Timeline: Dec Second Week | Closure: Dec Third Week', NULL, 'Open'
     WHERE NOT EXISTS (
-      SELECT 1 FROM project_items
-      WHERE client = 'Hero' AND project = 'ADTA' AND activity = 'Hunter' AND deleted_at IS NULL
+      SELECT 1 FROM project_items WHERE client = 'Hero' AND project = 'ADTA' AND activity = 'Hunter' AND deleted_at IS NULL
     );
   INSERT INTO project_items (client, project, activity, type, status, timeline, owner, remarks, closure_deadline, final_status)
-    SELECT 'Hero', 'A4AH', 'saddle bag', NULL, 'feedback meeting awaited', NULL, 'HERO', 'Dec Second Week | Dec Third Week', NULL, 'Open'
+    SELECT 'Hero', 'A4AH', 'saddle bag', NULL, 'feedback meeting awaited', NULL, 'HERO', 'Timeline: Dec Second Week | Closure: Dec Third Week', NULL, 'Open'
     WHERE NOT EXISTS (
-      SELECT 1 FROM project_items
-      WHERE client = 'Hero' AND project = 'A4AH' AND activity = 'saddle bag' AND deleted_at IS NULL
+      SELECT 1 FROM project_items WHERE client = 'Hero' AND project = 'A4AH' AND activity = 'saddle bag' AND deleted_at IS NULL
     );
   -- RE (1 rows)
   INSERT INTO project_items (client, project, activity, type, status, timeline, owner, remarks, closure_deadline, final_status)
-    SELECT 'RE', 'R2G MESH', 'SAMPLE SENT TO UK', NULL, 'FEEDBACK AWAITED', NULL, 'RE', 'FEEDBACK PENDING | FEB SECOND WEEK | MARCH SECOND WEEK', NULL, 'Open'
+    SELECT 'RE', 'R2G MESH', 'SAMPLE SENT TO UK', NULL, 'FEEDBACK AWAITED', NULL, 'RE', 'FEEDBACK PENDING | Timeline: FEB SECOND WEEK | Closure: MARCH SECOND WEEK', NULL, 'Open'
     WHERE NOT EXISTS (
-      SELECT 1 FROM project_items
-      WHERE client = 'RE' AND project = 'R2G MESH' AND activity = 'SAMPLE SENT TO UK' AND deleted_at IS NULL
+      SELECT 1 FROM project_items WHERE client = 'RE' AND project = 'R2G MESH' AND activity = 'SAMPLE SENT TO UK' AND deleted_at IS NULL
     );
   -- ATHER (1 rows)
   INSERT INTO project_items (client, project, activity, type, status, timeline, owner, remarks, closure_deadline, final_status)
-    SELECT 'ATHER', 'KONARC FLOOR MAT', 'Cost shared/ further response from Ather awaited', NULL, 'FEEDBACK AWAITED', NULL, 'Ather', 'Jan First week | Feb Third Week', NULL, 'Open'
+    SELECT 'ATHER', 'KONARC FLOOR MAT', 'Cost shared/ further response from Ather awaited', NULL, 'FEEDBACK AWAITED', NULL, 'Ather', 'Timeline: Jan First week | Closure: Feb Third Week', NULL, 'Open'
     WHERE NOT EXISTS (
-      SELECT 1 FROM project_items
-      WHERE client = 'ATHER' AND project = 'KONARC FLOOR MAT' AND activity = 'Cost shared/ further response from Ather awaited' AND deleted_at IS NULL
+      SELECT 1 FROM project_items WHERE client = 'ATHER' AND project = 'KONARC FLOOR MAT' AND activity = 'Cost shared/ further response from Ather awaited' AND deleted_at IS NULL
     );
 
 END $$;

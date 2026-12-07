@@ -160,8 +160,11 @@ export default function ProjectsModule() {
   const clients = useMemo(() => data?.clients ?? [], [data]);
   const owners = useMemo(() => data?.owners ?? [], [data]);
   const suggest = useMemo(() => ({
-    clients: clients.map((c) => c.name), types: uniq(rows.map((r) => r.type)), owners: owners.map((o) => o.name),
-  }), [rows, clients, owners]);
+    clients: clients.map((c) => c.name),
+    types: uniq(allRows.map((r) => r.type)),
+    owners: uniq(allRows.map((r) => r.owner)),
+    statuses: uniq(allRows.map((r) => r.status)),
+  }), [allRows, clients]);
   const editRow = (r: ProjectRow) => setEditing({ id: r.id, client: r.client, project: r.project, activity: r.activity,
     type: r.type, status: r.status, timeline: r.timeline, owner: r.owner, remarks: r.remarks, closure: r.closure, final: r.final });
 

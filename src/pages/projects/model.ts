@@ -13,8 +13,11 @@
 // No date and not yet started is `unknown`, never green.
 import type { HealthLevel } from "../export/shared";
 
-export type Status = "Not Started" | "In Progress" | "On Hold" | "Delayed" | "Completed";
-export const STATUSES: Status[] = ["Not Started", "In Progress", "On Hold", "Delayed", "Completed"];
+/** status is free text — no fixed enum. These are just common suggestions for the datalist. */
+export const STATUS_SUGGESTIONS = ["Sample Submitted", "Sample Development", "Feedback Awaited",
+  "Under Approval", "Converted", "Closed", "On Hold"];
+
+export const FINAL_STATUSES = ["Open", "Converted", "Closed", "On Hold"];
 
 /** One of AutoForm's group companies (RP, SRN, YS). */
 export interface Company { id: string; name: string; sort_order: number; clients: number; projects: number; has_sheet: boolean; source_id: string | null; }
@@ -31,8 +34,8 @@ export interface Scope {
 
 export interface ProjectRow {
   client: string; project: string; activity: string | null; type: string | null;
-  status: Status | null; timeline: string | null; owner: string | null;
-  remarks: string | null; closure: string | null; final: Status | null;
+  status: string | null; timeline: string | null; owner: string | null;
+  remarks: string | null; closure: string | null; final: string | null;
   // Set on rows from the API; absent on the preview's sample rows.
   id?: string; imported?: boolean; sample?: boolean; updated_at?: string | null; updated_by_name?: string | null;
 }
@@ -42,26 +45,35 @@ export interface Judged extends ProjectRow { health: HealthLevel; reasons: Reaso
 export const THRESHOLDS = { dueSoon: 7, overdueRisk: 1, overdueCritical: 15, closureSoon: 30 };
 const RANK: Record<string, number> = { critical: 0, at_risk: 1, watch: 2, on_track: 3 };
 
-const dayDiff = (iso: string, today: Date) =>
-  Math.round((Date.parse(iso + "T00:00:00") - new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime()) / 86400000);
+/** Returns day diff only for YYYY-MM-DD strings; returns null for free-text values. */
+const dayDiff = (v: string, today: Date): number | null => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return null;
+  return Math.round((Date.parse(v + "T00:00:00") - new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime()) / 86400000);
+};
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
 
 export function judge(row: ProjectRow, today: Date): Judged {
-  const done = row.status === "Completed" || row.final === "Completed";
-  if (done) return { ...row, health: "on_track", reasons: [{ text: "Completed", level: "on_track" }], done: true };
-  if (row.status === "On Hold") return { ...row, health: "parked", reasons: [{ text: "On hold — not judged", level: "parked" }], done: false };
+  const statusLower = (row.status ?? "").toLowerCase();
+  const done = statusLower === "completed" || statusLower === "converted" || statusLower === "closed"
+    || (row.final ?? "").toLowerCase() === "converted" || (row.final ?? "").toLowerCase() === "closed";
+  if (done) return { ...row, health: "on_track", reasons: [{ text: row.final ?? row.status ?? "Done", level: "on_track" }], done: true };
+  if (statusLower === "on hold") return { ...row, health: "parked", reasons: [{ text: "On hold — not judged", level: "parked" }], done: false };
 
   const reasons: Reason[] = [];
   if (row.timeline) {
     const d = dayDiff(row.timeline, today);
-    if (d <= -THRESHOLDS.overdueCritical) reasons.push({ level: "critical", text: `Next step ${plural(-d, "day")} overdue` });
-    else if (d <= -THRESHOLDS.overdueRisk) reasons.push({ level: "at_risk", text: `Next step ${plural(-d, "day")} overdue` });
-    else if (d <= THRESHOLDS.dueSoon) reasons.push({ level: "watch", text: d === 0 ? "Next step due today" : `Next step due in ${plural(d, "day")}` });
+    if (d !== null) {
+      if (d <= -THRESHOLDS.overdueCritical) reasons.push({ level: "critical", text: `Next step ${plural(-d, "day")} overdue` });
+      else if (d <= -THRESHOLDS.overdueRisk) reasons.push({ level: "at_risk", text: `Next step ${plural(-d, "day")} overdue` });
+      else if (d <= THRESHOLDS.dueSoon) reasons.push({ level: "watch", text: d === 0 ? "Next step due today" : `Next step due in ${plural(d, "day")}` });
+    }
   }
   if (row.closure) {
     const d = dayDiff(row.closure, today);
-    if (d < 0) reasons.push({ level: "critical", text: `Closure deadline ${plural(-d, "day")} past` });
-    else if (d <= THRESHOLDS.closureSoon) reasons.push({ level: "watch", text: `Closure deadline in ${plural(d, "day")}` });
+    if (d !== null) {
+      if (d < 0) reasons.push({ level: "critical", text: `Closure deadline ${plural(-d, "day")} past` });
+      else if (d <= THRESHOLDS.closureSoon) reasons.push({ level: "watch", text: `Closure deadline in ${plural(d, "day")}` });
+    }
   }
   // A typed "Delayed" is the team's own word; honour it even if the dates look fine.
   if (row.status === "Delayed" && !reasons.some((r) => r.level === "critical" || r.level === "at_risk"))

@@ -18,7 +18,7 @@ import Select from "@/components/ui/Select";
 import { FilterBar, ClearFilters } from "@/components/ui/FilterBar";
 import { StatCard, KPI, Panel, HEALTH, HEALTH_ORDER, HealthPill, HealthBar, fmtDay, plural, CHART_LABEL, type HealthLevel } from "../export/shared";
 import {
-  judgeAll, countBy, groupBy, worstFirst, portfolio, dueByWeek, takeaways, THRESHOLDS, STATUSES,
+  judgeAll, countBy, groupBy, worstFirst, portfolio, dueByWeek, takeaways, THRESHOLDS,
   type ProjectRow, type Judged,
 } from "./model";
 
@@ -129,7 +129,7 @@ export default function ProjectsPage({ rows, today = new Date(), sample = false,
       <FilterBar>
         <Select value={f.client} onChange={set("client")} options={opts("All clients", all.map((r) => r.client))} placeholder="Client" />
         <Select value={f.type} onChange={set("type")} options={opts("All types", all.map((r) => r.type))} placeholder="Type" />
-        <Select value={f.status} onChange={set("status")} options={[{ value: "", label: "All statuses" }, ...STATUSES.map((s) => ({ value: s, label: s }))]} placeholder="Status" />
+        <Select value={f.status} onChange={set("status")} options={opts("All statuses", all.map((r) => r.status))} placeholder="Status" />
         <Select value={f.owner} onChange={set("owner")} options={opts("All owners", all.map((r) => r.owner))} placeholder="Responsibility" />
         <Select value={f.health} onChange={set("health")} options={[{ value: "", label: "Any health" }, ...HEALTH_ORDER.map((h) => ({ value: h, label: HEALTH[h].label }))]} placeholder="Health" />
         <div className="relative">

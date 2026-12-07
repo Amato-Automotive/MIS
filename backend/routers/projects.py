@@ -476,8 +476,18 @@ _SELECT = """
 def _row_out(r) -> dict:
     d = dict(r)
     d["id"] = str(d["id"])
-    for k in ("timeline", "closure", "updated_at"):
-        d[k] = d[k].isoformat() if d[k] else None
+    # updated_at is still a timestamp; timeline/closure are now VARCHAR after phase-40
+    if d.get("updated_at"):
+        d["updated_at"] = d["updated_at"].isoformat()
+    # timeline and closure may still be date objects on old rows (pre-migration) — normalise
+    for k in ("timeline", "closure"):
+        v = d.get(k)
+        if v is None:
+            pass
+        elif hasattr(v, "isoformat"):
+            d[k] = v.isoformat()
+        else:
+            d[k] = str(v)
     return d
 
 
@@ -534,34 +544,26 @@ class ProjectIn(BaseModel):
     activity: Optional[str] = None
     type: Optional[str] = None
     status: Optional[str] = None
-    timeline: Optional[date] = None
+    timeline: Optional[str] = None      # free text: "Dec First Week", "Jan End" etc.
     owner: Optional[str] = None
     remarks: Optional[str] = None
-    closure: Optional[date] = None
+    closure: Optional[str] = None       # free text: "Feb Third Week" etc.
     final: Optional[str] = None
 
-    @field_validator("client", "project", "activity", "type", "status", "owner", "remarks", "final", mode="before")
+    @field_validator("client", "project", "activity", "type", "status", "timeline",
+                     "owner", "remarks", "closure", "final", mode="before")
     @classmethod
     def _clean(cls, v):
         return _blank_to_none(v)
 
-    @field_validator("timeline", "closure", mode="before")
+    @field_validator("status")
     @classmethod
-    def _empty_date(cls, v):
-        return None if v == "" else v
-
-    @field_validator("status", "final")
-    @classmethod
-    def _known_status(cls, v):
-        if v is None:
-            return v
-        for s in STATUSES:
-            if v.lower() == s.lower():
-                return s
-        raise ValueError(f"must be one of: {', '.join(STATUSES)}")
+    def _cap_status(cls, v):
+        # status is free text — just enforce the column length (200)
+        return v[:200] if v else v
 
 
-_LIMITS = {"client": 80, "project": 200, "type": 60, "owner": 100}
+_LIMITS = {"client": 80, "project": 200, "type": 60, "owner": 100, "status": 200, "timeline": 100, "closure_deadline": 100, "final_status": 100}
 
 
 def _canonical(db: Session, table: str, name: Optional[str]) -> Optional[str]:

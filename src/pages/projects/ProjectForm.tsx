@@ -4,14 +4,16 @@
 import { useState } from "react";
 import { motion } from "framer-motion";
 import { X } from "lucide-react";
-import { STATUSES, type ProjectRow } from "./model";
+import type { ProjectRow } from "./model";
 
 export type ProjectDraft = Omit<ProjectRow, "imported" | "updated_at" | "updated_by_name">;
 
 export const EMPTY_DRAFT: ProjectDraft = {
-  client: "", project: "", activity: null, type: null, status: "Not Started", timeline: null,
+  client: "", project: "", activity: null, type: null, status: null, timeline: null,
   owner: null, remarks: null, closure: null, final: null,
 };
+
+const FINAL_STATUSES = ["Open", "Converted", "Closed", "On Hold"];
 
 const inp = "h-9 px-3 rounded-xl border border-gray-200 text-sm text-gray-800 outline-none focus:border-orange-400 focus:ring-2 focus:ring-orange-100 bg-white w-full";
 const lbl = "text-[11px] font-bold uppercase tracking-wider text-gray-500";
@@ -20,7 +22,7 @@ const lbl = "text-[11px] font-bold uppercase tracking-wider text-gray-500";
  *  tab) and fill the two dropdowns; `suggest.types` feeds the Type datalist. */
 export default function ProjectForm({ initial, suggest, saving, onSave, onClose }: {
   initial: ProjectDraft;
-  suggest: { clients: string[]; types: string[]; owners: string[] };
+  suggest: { clients: string[]; types: string[]; owners: string[]; statuses: string[] };
   saving: boolean;
   onSave: (d: ProjectDraft) => void;
   onClose: () => void;
@@ -61,27 +63,25 @@ export default function ProjectForm({ initial, suggest, saving, onSave, onClose 
             <input value={d.type ?? ""} onChange={set("type")} list="pj-types" className={inp} maxLength={60} />
           </Field>
           <Field label="Responsibility">
-            <select value={d.owner ?? ""} onChange={set("owner")} className={inp}>
-              <option value="">— Not assigned —</option>
-              {withCurrent(suggest.owners, initial.owner).map((v) => <option key={v}>{v}</option>)}
-            </select>
+            <input value={d.owner ?? ""} onChange={set("owner")} list="pj-owners"
+              placeholder="e.g. HERO, Ankit Verma, Honda" className={inp} maxLength={100} />
           </Field>
           <Field label="Current Status">
-            <select value={d.status ?? ""} onChange={set("status")} className={inp}>
-              <option value="">— Not set —</option>
-              {STATUSES.map((s) => <option key={s}>{s}</option>)}
-            </select>
+            <input value={d.status ?? ""} onChange={set("status")} list="pj-statuses"
+              placeholder="e.g. Sample Submitted, Feedback Awaited" className={inp} maxLength={200} />
           </Field>
           <Field label="Timeline (next step)">
-            <input type="date" value={d.timeline ?? ""} onChange={set("timeline")} className={inp} />
+            <input value={d.timeline ?? ""} onChange={set("timeline")}
+              placeholder="e.g. Dec First Week, Jan End" className={inp} maxLength={100} />
           </Field>
           <Field label="Project Closure Deadline">
-            <input type="date" value={d.closure ?? ""} onChange={set("closure")} className={inp} />
+            <input value={d.closure ?? ""} onChange={set("closure")}
+              placeholder="e.g. Dec End, Feb Third Week" className={inp} maxLength={100} />
           </Field>
           <Field label="Final Project Status">
             <select value={d.final ?? ""} onChange={set("final")} className={inp}>
               <option value="">— Not set —</option>
-              {STATUSES.map((s) => <option key={s}>{s}</option>)}
+              {FINAL_STATUSES.map((s) => <option key={s}>{s}</option>)}
             </select>
           </Field>
           <Field label="Remarks" wide>
@@ -91,6 +91,8 @@ export default function ProjectForm({ initial, suggest, saving, onSave, onClose 
         </div>
 
         <datalist id="pj-types">{suggest.types.map((v) => <option key={v} value={v} />)}</datalist>
+        <datalist id="pj-owners">{withCurrent(suggest.owners, initial.owner).map((v) => <option key={v} value={v} />)}</datalist>
+        <datalist id="pj-statuses">{suggest.statuses.map((v) => <option key={v} value={v} />)}</datalist>
 
         <p className="px-6 -mt-2 pb-3 text-[11px] text-gray-500">A client or person not in the list? Add them on the <b>Clients &amp; People</b> tab.</p>
         <div className="flex justify-end gap-2 px-6 py-4 border-t border-gray-100 bg-gray-50/50">

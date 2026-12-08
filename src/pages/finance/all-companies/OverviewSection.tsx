@@ -671,12 +671,14 @@ function ChartToggle({ value, onChange }: { value: ChartKind; onChange: (v: Char
 }
 
 /** Horizontal bars, one per row, each labelled with its amount. */
-function MiniBars({ data, rowH = 30, fmt = fmtMoney }: { data: { name: string; value: number; fill: string }[]; rowH?: number; fmt?: (v: number) => string }) {
+function MiniBars({ data, rowH = 30, fmt = fmtMoney }: { data: { name: string; value: number; fill: string; text?: string }[]; rowH?: number; fmt?: (v: number) => string }) {
+  // A row may carry its own label (e.g. "12.4% · ₹6.17Cr"); it then needs more room at the right.
+  const hasText = data.some((d) => d.text);
   const label = (p: Parameters<typeof barLabel>[0]) => barLabel({ ...p, fmt });
   return (
     <div style={{ height: Math.max(170, data.length * rowH + 10) }} className="mt-1">
       <ResponsiveContainer width="100%" height="100%">
-        <BarChart data={data} layout="vertical" margin={{ top: 2, right: 60, left: 0, bottom: 2 }}>
+        <BarChart data={data} layout="vertical" margin={{ top: 2, right: hasText ? 118 : 60, left: 0, bottom: 2 }}>
           <CartesianGrid stroke={GRID_LINE_COLOR} horizontal={false} />
           <XAxis type="number" hide />
           <YAxis type="category" dataKey="name" width={100} tick={{ fontSize: 11, fill: AXIS_TEXT_COLOR }} tickLine={false} axisLine={false} interval={0} />
@@ -684,7 +686,7 @@ function MiniBars({ data, rowH = 30, fmt = fmtMoney }: { data: { name: string; v
             wrapperStyle={{ zIndex: 50, outline: "none" }} contentStyle={{ fontSize: 12, borderRadius: 10, border: "1px solid #EAE3D6" }} />
           <Bar dataKey="value" radius={[0, 4, 4, 0]} barSize={rowH >= 30 ? 16 : Math.max(8, rowH - 8)} isAnimationActive={false}>
             {data.map((d) => <Cell key={d.name} fill={d.value < 0 ? DANGER_COLOR : d.fill} />)}
-            <LabelList dataKey="value" content={label as never} />
+            <LabelList dataKey={hasText ? "text" : "value"} content={label as never} />
           </Bar>
         </BarChart>
       </ResponsiveContainer>
@@ -693,11 +695,11 @@ function MiniBars({ data, rowH = 30, fmt = fmtMoney }: { data: { name: string; v
 }
 
 /** A bar's amount, always to the right of the bar's far end — so a negative bar (which grows left from zero) never writes over the row names. */
-function barLabel(p: { x?: number; y?: number; width?: number; height?: number; value?: number; fmt?: (v: number) => string }) {
+function barLabel(p: { x?: number; y?: number; width?: number; height?: number; value?: number | string; fmt?: (v: number) => string }) {
   if (p.value == null || p.x == null || p.y == null || p.width == null || p.height == null) return null;
   const end = Math.max(p.x, p.x + p.width);
   return (
-    <text x={end + 5} y={p.y + p.height / 2} dominantBaseline="middle" fontSize={11} fontWeight={700} fill="#374151">{(p.fmt ?? fmtMoney)(p.value)}</text>
+    <text x={end + 5} y={p.y + p.height / 2} dominantBaseline="middle" fontSize={11} fontWeight={700} fill="#374151">{typeof p.value === "string" ? p.value : (p.fmt ?? fmtMoney)(p.value)}</text>
   );
 }
 
@@ -783,9 +785,12 @@ function CompanyKpiCharts({ rows, pickedId, bucket }: {
   pickedId: string | null; bucket: string;
 }) {
   const companies = rows.filter((r) => !r.c.is_rollup);
-  const kpis: { key: string; title: string; color: string; pie: boolean; fmt?: (v: number) => string; value: (r: (typeof companies)[number]) => number | null }[] = [
+  const kpis: { key: string; title: string; color: string; pie: boolean; fmt?: (v: number) => string; value: (r: (typeof companies)[number]) => number | null; text?: (r: (typeof companies)[number]) => string }[] = [
     { key: "sales", title: "Net Sales", color: SERIES_COLORS[0], pie: true, value: (r) => r.sales },
-    { key: "pbitda", title: "PBITDA", color: SERIES_COLORS[3], pie: true, value: (r) => r.pbitda },
+    // PBITDA as a share of each company's own Sales, so companies of different size compare fairly.
+    { key: "pbitda", title: "PBITDA % of Sales", color: SERIES_COLORS[3], pie: false, fmt: (v) => `${v.toFixed(1)}%`,
+      value: (r) => pctOf(r.pbitda, r.sales),
+      text: (r) => `${(pctOf(r.pbitda, r.sales) as number).toFixed(1)}% · ${fmtMoney(r.pbitda)}` },
     { key: "nwc", title: "Net Working Capital", color: SERIES_COLORS[5], pie: true, value: (r) => r.nwc },
   ];
   // The Net Working Capital card's lines, by company.
@@ -810,17 +815,17 @@ function CompanyKpiCharts({ rows, pickedId, bucket }: {
 }
 
 function CompanyKpiChart({ k, companies, pickedId }: {
-  k: { title: string; color: string; pie: boolean; fmt?: (v: number) => string; value: (r: KpiRow) => number | null };
+  k: { title: string; color: string; pie: boolean; fmt?: (v: number) => string; value: (r: KpiRow) => number | null; text?: (r: KpiRow) => string };
   companies: KpiRow[];
   pickedId: string | null;
 }) {
   const [kind, setKind] = useState<ChartKind>("bars");
   const shown = k.pie ? kind : "bars";
   const vals = companies
-    .map((r) => ({ id: r.c.id, name: shortName(r.c), full: r.c.label, value: k.value(r) }))
-    .filter((d): d is { id: string; name: string; full: string; value: number } => d.value != null)
+    .map((r) => { const value = k.value(r); return { id: r.c.id, name: shortName(r.c), full: r.c.label, value, text: value != null && k.text ? k.text(r) : undefined }; })
+    .filter((d): d is { id: string; name: string; full: string; value: number; text: string | undefined } => d.value != null)
     .sort((a, b) => b.value - a.value);
-  const bars = vals.map((d) => ({ name: d.name, value: d.value, fill: pickedId && d.id !== pickedId ? `${k.color}55` : k.color }));
+  const bars = vals.map((d) => ({ name: d.name, value: d.value, text: d.text, fill: pickedId && d.id !== pickedId ? `${k.color}55` : k.color }));
   // A pie only holds positive amounts: the six biggest, then the rest together.
   const pos = vals.filter((d) => d.value > 0);
   const losses = vals.filter((d) => d.value <= 0);
@@ -834,7 +839,7 @@ function CompanyKpiChart({ k, companies, pickedId }: {
     <Card title={k.title} right={k.pie ? <ChartToggle value={kind} onChange={setKind} /> : undefined}
       note={shown === "pie"
         ? `Each company's share of the positive total${losses.length ? ` — left out: ${losses.map((d) => d.name).join(", ")} (zero or negative)` : ""}.`
-        : `${vals.length} ${vals.length === 1 ? "company" : "companies"}, largest first.${k.pie ? "" : " A ratio is not shown as a pie."}`}>
+        : `${vals.length} ${vals.length === 1 ? "company" : "companies"}, largest first.${k.pie ? "" : " A ratio or % is not shown as a pie."}`}>
       {vals.length === 0 ? <EmptyState>No figures for this period.</EmptyState>
         : shown === "bars" ? <MiniBars data={bars} rowH={20} fmt={k.fmt} />
         : pie.length === 0 ? <EmptyState>No company has a positive figure to share out.</EmptyState>

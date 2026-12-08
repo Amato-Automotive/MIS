@@ -17,7 +17,7 @@
 //
 // A hollow dot marks a total that does not cover every company.
 import { useMemo, useRef, useState, type ReactNode } from "react";
-import { LineChart, Line, BarChart, Bar, Cell, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceLine } from "recharts";
+import { LineChart, Line, BarChart, Bar, Cell, LabelList, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceLine } from "recharts";
 import { Card, EmptyState } from "../dashboardKit";
 import { AXIS_TEXT_COLOR, GRID_LINE_COLOR } from "../format";
 import { labelsUpTo, rankLabel, topKeys, type TrendPoint } from "./trends";
@@ -167,7 +167,7 @@ export default function TrendChart({
         </ResponsiveContainer>
         ) : (
         <ResponsiveContainer width="100%" height={height}>
-          <LineChart data={data} margin={{ top: 10, right: 14, left: 4, bottom: 0 }}>
+          <LineChart data={data} margin={{ top: 22, right: 30, left: 4, bottom: 0 }}>
             <CartesianGrid strokeDasharray="3 3" stroke={GRID_LINE_COLOR} vertical={false} />
             <XAxis dataKey="label" tick={{ fontSize: 11, fill: AXIS_TEXT_COLOR }} tickLine={false}
               axisLine={{ stroke: GRID_LINE_COLOR }} interval="preserveStartEnd" minTickGap={16} />
@@ -190,7 +190,12 @@ export default function TrendChart({
                       fill={partial ? "#FFFFFF" : ln.color} />
                   );
                 }}
-                activeDot={{ r: 5, stroke: "#FFFFFF", strokeWidth: 2, fill: ln.color }} />
+                activeDot={{ r: 5, stroke: "#FFFFFF", strokeWidth: 2, fill: ln.color }}>
+                {/* The figure sits on every point, not only on hover. */}
+                <LabelList dataKey={ln.key} position="top" offset={8}
+                  formatter={(v: any) => (v == null ? "" : fmt(Number(v)))}
+                  style={{ fontSize: 9, fontWeight: 600, fill: ln.color }} />
+              </Line>
             ))}
           </LineChart>
         </ResponsiveContainer>

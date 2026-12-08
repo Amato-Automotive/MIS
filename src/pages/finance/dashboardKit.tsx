@@ -710,8 +710,8 @@ function DonutCard({ sub, kind, view, bucket, groupLabel, colorMap }:
     const base = monthlyPercentBase([...sub.line_items.map((it) => it.series), sub.total?.series ?? []]);
     return sub.line_items
       .map((it) => ({ key: it.line_key, label: it.line_label, value: bucketValue(it.series, kind, view, bucket) ?? 0, percent: bucketPercent(it.series, view, bucket, kind, base) }))
-      .filter((r) => r.value > 0)
-      .sort((a, b) => b.value - a.value);
+      // Kept in the sheet's own row order, not re-sorted by size.
+      .filter((r) => r.value > 0);
   }, [sub, kind, view, bucket]);
   const total = bucketValue(sub.total?.series ?? [], kind, view, bucket) ?? rows.reduce((s, r) => s + r.value, 0);
 

@@ -9,7 +9,9 @@
 // period cannot make the group look as if it grew.
 import { useMemo, useState } from "react";
 import { BarChart, Bar, Cell, LabelList, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie } from "recharts";
-import { Card, EmptyState, bucketValue } from "../dashboardKit";
+import { Card, EmptyState, bucketEndDate, bucketValue, fmtAsAt } from "../dashboardKit";
+import { Change, Chip, Divider, Figure, Label, Rows, Tile, accumulated, monthYear } from "../highlightTiles";
+import { INCOME_TAX_COLUMNS, isTaxColumn } from "./IncomeTaxSection";
 import type { TrendView } from "../aggregate";
 import { AXIS_TEXT_COLOR, GRID_LINE_COLOR, formatCompact, formatINR } from "../format";
 import { MARGIN_BANDS, classifyMargin, netPatMargin } from "../margin";
@@ -142,8 +144,9 @@ export default function OverviewSection({ companies, view, bucket, prevBucket, g
     return netPatMargin(t.values[0], t.values[1]);
   })();
   const marginPp = margin != null && prevMargin != null ? (margin - prevMargin) * 100 : null;
+  const pbitdaPct = pctOf(pbitda.value, sales.value);
+  const grossPct = pctOf(gross.value, sales.value);
 
-  const vs = prevBucket ? `vs ${prevBucket}` : null;
   const change = (cur: "sales" | "gross" | "pbitda" | "pat" | "nwc", prev: "pSales" | "pGross" | "pPbitda" | "pPat" | "pNwc") =>
     pairedChange(scopeRows.map((r) => ({ cur: r[cur], prev: r[prev] })));
 
@@ -167,6 +170,37 @@ export default function OverviewSection({ companies, view, bucket, prevBucket, g
       sales: line((c) => c.pl.sales), gross: line((c) => c.pl.gross), pbitda: line((c) => c.pl.pbitda), pat: line((c) => c.pl.pat),
       margin: marginLine,
       nwc: nwcLabels.map((l) => nwcPts.get(l)?.value).filter((v): v is number => v != null).slice(-SPARK_POINTS),
+    };
+  }, [scoped, view, bucket]);
+
+  // ── The figures the cards add, for the same scope: the year so far, the balances, the tax budget ──
+  const kpi = useMemo(() => {
+    // Accumulated: each company's 1 April to period-end total, summed.
+    const end = bucketEndDate(scoped.flatMap((c) => c.pl.sales), view, bucket);
+    const acc = (pick: (c: ConsolidatedCompany) => ConsolidatedCompany["pl"]["sales"]) => {
+      const parts = scoped.map((c) => accumulated(pick(c), end)).filter((a): a is NonNullable<typeof a> => a != null);
+      if (parts.length === 0) return null;
+      return {
+        value: parts.reduce((t, a) => t + a.value, 0), name: parts[0].name,
+        from: parts.map((a) => a.from).sort()[0], to: parts.map((a) => a.to).sort().slice(-1)[0],
+      };
+    };
+    const accSales = acc((c) => c.pl.sales), accPbitda = acc((c) => c.pl.pbitda), accPat = acc((c) => c.pl.pat);
+    const accMargin = accSales && accPat ? netPatMargin(accSales.value, accPat.value) : null;
+    // Income tax: each line summed over the companies whose sheet has it.
+    const tax = INCOME_TAX_COLUMNS.map((col) => ({
+      slug: col.slug,
+      value: sumColumn(scoped.map((c) => {
+        const it = c.budget?.tax.find((li) => isTaxColumn(col, li.line_key));
+        return it ? bucketValue(it.series, "stock", view, bucket) : null;
+      })).value,
+    }));
+    const taxSeries = scoped.flatMap((c) => (c.budget?.tax ?? []).flatMap((li) => li.series));
+    return {
+      accSales, accPbitda, accPat, accMargin, accBand: classifyMargin(accMargin),
+      taxOf: (slug: string) => tax.find((t) => t.slug === slug)?.value ?? null,
+      hasTax: tax.some((t) => t.value != null),
+      taxAsAt: taxSeries.length ? bucketEndDate(taxSeries, view, bucket) : null,
     };
   }, [scoped, view, bucket]);
 
@@ -331,8 +365,6 @@ export default function OverviewSection({ companies, view, bucket, prevBucket, g
       {rows.map((r) => <option key={r.c.id} value={r.c.id}>{r.c.label}</option>)}
     </select>
   );
-  const chip = (v: number | null, color: string, fg: string) =>
-    (v == null ? null : { text: `${v.toFixed(1)}%`, bg: color, fg });
 
   return (
     <div className="flex flex-col gap-4">
@@ -341,27 +373,67 @@ export default function OverviewSection({ companies, view, bucket, prevBucket, g
         {picker}
         {picked && <span className="text-[11px] text-gray-500">The tiles, Sales to PAT and Budget show this company; Share of Sales and the breakdown stay group-wide.</span>}
       </div>
-      {/* Headline tiles */}
-      <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3">
-        <StatTile label="Net Sales" value={fmtMoney(sales.value)} exact={sales.value != null ? formatINR(sales.value) : undefined}
-          delta={change("sales", "pSales")} vs={vs} accent={SERIES_COLORS[0]} spark={sparks.sales} />
-        <StatTile label="Gross Margin" value={fmtMoney(gross.value)} exact={gross.value != null ? formatINR(gross.value) : undefined}
-          delta={change("gross", "pGross")} vs={vs} accent={SERIES_COLORS[2]} spark={sparks.gross}
-          badge={chip(pctOf(gross.value, sales.value), `${SERIES_COLORS[2]}1A`, SERIES_COLORS[2])} />
-        <StatTile label="PBITDA" value={fmtMoney(pbitda.value)} exact={pbitda.value != null ? formatINR(pbitda.value) : undefined}
-          delta={change("pbitda", "pPbitda")} vs={vs} accent={SERIES_COLORS[3]} spark={sparks.pbitda}
-          badge={chip(pctOf(pbitda.value, sales.value), `${SERIES_COLORS[3]}22`, "#8A5A00")} />
-        <StatTile label="PAT" value={fmtMoney(pat.value)} exact={pat.value != null ? formatINR(pat.value) : undefined}
-          delta={change("pat", "pPat")} vs={vs} accent={SERIES_COLORS[1]} spark={sparks.pat} />
-        <StatTile label="PAT Margin" value={margin == null ? "—" : `${(margin * 100).toFixed(1)}%`}
-          delta={marginPp} deltaUnit="pts" vs={vs} accent={SERIES_COLORS[6]} spark={sparks.margin}
-          badge={band ? { text: band.label, bg: band.bg, fg: band.fg } : null} />
-        <StatTile label="Net Working Capital" value={fmtMoney(nwc.value)} exact={nwc.value != null ? formatINR(nwc.value) : undefined}
-          delta={change("nwc", "pNwc")} vs={vs} accent={SERIES_COLORS[6]} spark={sparks.nwc} />
+      {/* Headline cards — laid out as a company's Highlights cards, with the scope's totals */}
+      <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3">
+        <Tile accent={SERIES_COLORS[0]} label="Net Sales">
+          <Figure value={sales.value} spark={sparks.sales} color={SERIES_COLORS[0]} />
+          <Change d={change("sales", "pSales")} unit="%" vs={prevBucket} />
+          <Divider />
+          <Label chip={pbitdaPct != null ? <Chip bg={`${SERIES_COLORS[3]}22`} fg="#8A5A00" title="Share of Sales">{pbitdaPct.toFixed(1)}%</Chip> : null}>PBITDA</Label>
+          <Figure value={pbitda.value} spark={sparks.pbitda} color={SERIES_COLORS[3]} />
+          <Change d={change("pbitda", "pPbitda")} unit="%" vs={prevBucket} />
+        </Tile>
+        <Tile accent={SERIES_COLORS[1]} label="PAT">
+          <Figure value={pat.value} spark={sparks.pat} color={SERIES_COLORS[1]} />
+          <Change d={change("pat", "pPat")} unit="%" vs={prevBucket} />
+          <Divider />
+          <Label chip={band ? <Chip bg={band.bg} fg={band.fg}>{band.label}</Chip> : null}>PAT Margin</Label>
+          <Figure text={margin == null ? "—" : `${(margin * 100).toFixed(1)}%`} spark={sparks.margin} color={SERIES_COLORS[6]} />
+          <Change d={marginPp} unit=" pts" vs={prevBucket} />
+        </Tile>
+        <Tile accent={SERIES_COLORS[2]} label={`Accumulated${kpi.accSales ? ` · ${kpi.accSales.name}` : ""}`}
+          sub={kpi.accSales ? `${monthYear(kpi.accSales.from, false)} – ${monthYear(kpi.accSales.to, true)} · as on ${fmtAsAt(kpi.accSales.to)}` : "No monthly figures this year"}>
+          <Label>Net Sales</Label>
+          <Figure value={kpi.accSales?.value ?? null} />
+          <Divider />
+          <Rows rows={[
+            { label: "PBITDA", value: kpi.accPbitda?.value ?? null, chip: kpi.accPbitda && kpi.accSales && kpi.accSales.value > 0
+              ? <Chip bg={`${SERIES_COLORS[3]}22`} fg="#8A5A00" title="Share of Sales">{((kpi.accPbitda.value / kpi.accSales.value) * 100).toFixed(1)}%</Chip> : null },
+            { label: "PAT", value: kpi.accPat?.value ?? null, chip: kpi.accMargin != null ? (<>
+              <Chip bg={`${SERIES_COLORS[1]}22`} fg="#9A3412" title="PAT margin (share of Sales)">{(kpi.accMargin * 100).toFixed(1)}%</Chip>
+              {kpi.accBand && <Chip bg={kpi.accBand.bg} fg={kpi.accBand.fg} title="Classification">{kpi.accBand.label}</Chip>}
+            </>) : null },
+          ]} />
+        </Tile>
+        <Tile accent={SERIES_COLORS[6]} label="Net Working Capital">
+          <Figure value={nwc.value} spark={sparks.nwc} color={SERIES_COLORS[6]} />
+          <Change d={change("nwc", "pNwc")} unit="%" vs={prevBucket} />
+          <Divider />
+          <Rows rows={[
+            { label: "Current ratio", text: wcCa != null && wcCl != null && wcCl > 0 ? `${(wcCa / wcCl).toFixed(2)}×` : "—" },
+            { label: "Inventory", value: wcInv },
+            { label: "Debtors", value: wcDeb },
+            { label: "Creditors", value: wcCred },
+          ]} />
+        </Tile>
+        <Tile accent={SERIES_COLORS[4]} label="Income Tax Budget"
+          sub={kpi.hasTax && kpi.taxAsAt ? `as on ${fmtAsAt(kpi.taxAsAt)}` : "Not in the sheets for the period"}>
+          {kpi.hasTax && (
+            <div className="mt-1">
+              <Rows rows={[
+                { label: "Projected Turnover", value: kpi.taxOf("projected_turnover_budget") },
+                { label: "Projected PBT", value: kpi.taxOf("projected_pbt_budget") },
+                { label: "Advance Tax Payable", value: kpi.taxOf("advance_tax_payable_budget") },
+                { label: "TDS/TCS, Advance Tax Deposited", value: kpi.taxOf("tds_tcs_advance_tax_deposited") },
+                { label: "Pending Tax Liability", value: kpi.taxOf("pending_tax_liability") },
+              ]} />
+            </div>
+          )}
+        </Tile>
       </div>
       <p className="text-[11px] text-gray-500 -mt-1">
         {scopeName}{picked ? "" : " totals"} for <b>{bucket || "the period"}</b>{picked ? "." : <> over the {sales.n} of {rows.length} companies that reported Sales; roll-ups are left out.</>}
-        The small chip is the share of Sales. Each change compares the same companies in both periods; the line shows the last {SPARK_POINTS} periods.
+        The chip on PBITDA is its share of Sales{grossPct != null ? `; gross margin is ${grossPct.toFixed(1)}% of Sales` : ""}. Each change compares the same companies in both periods; the line shows the last {SPARK_POINTS} periods.
         Net Working Capital is the position at the period's close.
       </p>
 
@@ -650,7 +722,8 @@ function MiniDonut({ data, centerLabel, centerValue, total, legend, extra }: {
     );
   };
   return (
-    <div className="flex items-center gap-3 mt-1">
+    // Legend beside the donut when the card is wide enough; below it (donut centred) in a narrow card.
+    <div className="flex flex-wrap items-center justify-center gap-3 mt-1">
       <div className="relative shrink-0" style={{ width: 124, height: 124 }}>
         <ResponsiveContainer width="100%" height="100%">
           <PieChart>
@@ -665,7 +738,7 @@ function MiniDonut({ data, centerLabel, centerValue, total, legend, extra }: {
           <span className="text-[12px] font-bold text-gray-800 leading-tight">{centerValue}</span>
         </div>
       </div>
-      <ul className={`flex-1 min-w-0 flex flex-col ${dense ? "gap-0.5 text-[11px]" : "gap-1 text-[12px]"}`}>
+      <ul className={`flex-1 basis-[210px] min-w-[210px] flex flex-col ${dense ? "gap-0.5 text-[11px]" : "gap-1 text-[12px]"}`}>
         {rowsList.map((r) => (
           <li key={r.key} className="flex items-start gap-1.5 leading-tight" title={`${r.full} · ${formatINR(r.value)}`}>
             <span className="w-2 h-2 rounded-sm shrink-0 mt-[3px]" style={{ background: r.fill }} />
@@ -701,35 +774,44 @@ function GrainToggle({ value, onChange }: { value: TrendView; onChange: (v: Tren
   );
 }
 
-/** The Overview's KPI cards split by company: one chart per KPI, each with its own Bars / Pie switch.
+type KpiRow = { c: ConsolidatedCompany; sales: number | null; gross: number | null; pbitda: number | null; pat: number | null; nwc: number | null; inventory: number | null; debtors: number | null; creditors: number | null; ca: number | null; cl: number | null };
+
+/** The Overview's KPI cards split by company: Net Sales, PBITDA and Net Working Capital, each with its own Bars / Pie switch.
  *  Roll-ups are left out (as in every total). A picked company is highlighted and the rest dimmed. */
 function CompanyKpiCharts({ rows, pickedId, bucket }: {
-  rows: { c: ConsolidatedCompany; sales: number | null; gross: number | null; pbitda: number | null; pat: number | null; nwc: number | null }[];
+  rows: KpiRow[];
   pickedId: string | null; bucket: string;
 }) {
   const companies = rows.filter((r) => !r.c.is_rollup);
   const kpis: { key: string; title: string; color: string; pie: boolean; fmt?: (v: number) => string; value: (r: (typeof companies)[number]) => number | null }[] = [
     { key: "sales", title: "Net Sales", color: SERIES_COLORS[0], pie: true, value: (r) => r.sales },
-    { key: "gross", title: "Gross Margin", color: SERIES_COLORS[2], pie: true, value: (r) => r.gross },
     { key: "pbitda", title: "PBITDA", color: SERIES_COLORS[3], pie: true, value: (r) => r.pbitda },
-    { key: "pat", title: "PAT", color: SERIES_COLORS[1], pie: true, value: (r) => r.pat },
-    { key: "margin", title: "PAT Margin", color: SERIES_COLORS[6], pie: false, fmt: (v) => `${v.toFixed(1)}%`,
-      value: (r) => { const m = netPatMargin(r.sales, r.pat); return m == null ? null : m * 100; } },
     { key: "nwc", title: "Net Working Capital", color: SERIES_COLORS[5], pie: true, value: (r) => r.nwc },
+  ];
+  // The Net Working Capital card's lines, by company.
+  const wcKpis: typeof kpis = [
+    { key: "current_ratio", title: "Current ratio", color: SERIES_COLORS[6], pie: false, fmt: (v) => `${v.toFixed(2)}×`,
+      value: (r) => (r.ca != null && r.cl != null && r.cl > 0 ? r.ca / r.cl : null) },
+    { key: "inventory", title: "Inventory", color: SERIES_COLORS[2], pie: true, value: (r) => r.inventory },
+    { key: "debtors", title: "Debtors", color: SERIES_COLORS[4], pie: true, value: (r) => r.debtors },
+    { key: "creditors", title: "Creditors", color: SERIES_COLORS[7], pie: true, value: (r) => r.creditors },
   ];
   return (
     <div>
       <div className="text-[12px] font-bold text-gray-700 mb-2">By company · {bucket || "the period"}</div>
-      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         {kpis.map((k) => <CompanyKpiChart key={k.key} k={k} companies={companies} pickedId={pickedId} />)}
+      </div>
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4 mt-4">
+        {wcKpis.map((k) => <CompanyKpiChart key={k.key} k={k} companies={companies} pickedId={pickedId} />)}
       </div>
     </div>
   );
 }
 
 function CompanyKpiChart({ k, companies, pickedId }: {
-  k: { title: string; color: string; pie: boolean; fmt?: (v: number) => string; value: (r: { c: ConsolidatedCompany; sales: number | null; gross: number | null; pbitda: number | null; pat: number | null; nwc: number | null }) => number | null };
-  companies: { c: ConsolidatedCompany; sales: number | null; gross: number | null; pbitda: number | null; pat: number | null; nwc: number | null }[];
+  k: { title: string; color: string; pie: boolean; fmt?: (v: number) => string; value: (r: KpiRow) => number | null };
+  companies: KpiRow[];
   pickedId: string | null;
 }) {
   const [kind, setKind] = useState<ChartKind>("bars");
@@ -752,7 +834,7 @@ function CompanyKpiChart({ k, companies, pickedId }: {
     <Card title={k.title} right={k.pie ? <ChartToggle value={kind} onChange={setKind} /> : undefined}
       note={shown === "pie"
         ? `Each company's share of the positive total${losses.length ? ` — left out: ${losses.map((d) => d.name).join(", ")} (zero or negative)` : ""}.`
-        : `${vals.length} ${vals.length === 1 ? "company" : "companies"}, largest first.${k.pie ? "" : " A margin is a ratio, so it is not shown as a pie."}`}>
+        : `${vals.length} ${vals.length === 1 ? "company" : "companies"}, largest first.${k.pie ? "" : " A ratio is not shown as a pie."}`}>
       {vals.length === 0 ? <EmptyState>No figures for this period.</EmptyState>
         : shown === "bars" ? <MiniBars data={bars} rowH={20} fmt={k.fmt} />
         : pie.length === 0 ? <EmptyState>No company has a positive figure to share out.</EmptyState>

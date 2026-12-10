@@ -108,3 +108,14 @@ export function Rows({ rows }: { rows: { label: string; full?: string; value?: n
     </dl>
   );
 }
+
+/** PAT's chips: its margin as a plain % of Sales, then the margin's classification as its own label. */
+export function patChip(margin: number | null, band: { label: string; bg: string; fg: string } | null): ReactNode {
+  if (margin == null) return null;
+  return (
+    <span className="flex items-center gap-1 flex-wrap justify-end">
+      <Chip bg="#eb683422" fg="#9A3412" title="PAT margin (share of Sales)">{(margin * 100).toFixed(1)}%</Chip>
+      {band && <Chip bg={band.bg} fg={band.fg} title="Classification">{band.label}</Chip>}
+    </span>
+  );
+}

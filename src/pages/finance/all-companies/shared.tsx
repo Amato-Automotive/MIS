@@ -26,7 +26,7 @@ export interface ConsolidatedCompany {
   is_rollup: boolean;
   /** The sheet tab's name ("AMATO SRN") — short enough for a column header. */
   short_label: string;
-  pl: { sales: Series; gross: Series; pbitda: Series; pat: Series };
+  pl: { sales: Series; gross: Series; pbitda: Series; pat: Series; /** Missing from an API older than this field. */ pbt?: Series };
   bs: { sources: Series; application: Series };
   /** Every working-capital line; one the sheet lacks comes back as an empty series. */
   wc: Record<WcKey, Series>;

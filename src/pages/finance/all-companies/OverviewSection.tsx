@@ -10,7 +10,7 @@
 import { useMemo, useState } from "react";
 import { BarChart, Bar, Cell, LabelList, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie } from "recharts";
 import { Card, EmptyState, bucketEndDate, bucketValue, fmtAsAt } from "../dashboardKit";
-import { Change, Chip, Divider, Figure, Label, Rows, Tile, accumulated, monthYear } from "../highlightTiles";
+import { Change, Chip, Divider, Figure, Label, Rows, Tile, accumulated, monthYear, patChip } from "../highlightTiles";
 import { INCOME_TAX_COLUMNS, isTaxColumn } from "./IncomeTaxSection";
 import type { TrendView } from "../aggregate";
 import { AXIS_TEXT_COLOR, GRID_LINE_COLOR, formatCompact, formatINR } from "../format";
@@ -113,8 +113,8 @@ export default function OverviewSection({ companies, view, bucket, prevBucket, g
       b ? bucketValue(s, kind, view, b) : null;
     return {
       c,
-      sales: at(c.pl.sales, bucket), gross: at(c.pl.gross, bucket), pbitda: at(c.pl.pbitda, bucket), pat: at(c.pl.pat, bucket),
-      pSales: at(c.pl.sales, prevBucket), pGross: at(c.pl.gross, prevBucket), pPbitda: at(c.pl.pbitda, prevBucket), pPat: at(c.pl.pat, prevBucket),
+      sales: at(c.pl.sales, bucket), gross: at(c.pl.gross, bucket), pbitda: at(c.pl.pbitda, bucket), pbt: at(c.pl.pbt ?? [], bucket), pat: at(c.pl.pat, bucket),
+      pSales: at(c.pl.sales, prevBucket), pGross: at(c.pl.gross, prevBucket), pPbitda: at(c.pl.pbitda, prevBucket), pPbt: at(c.pl.pbt ?? [], prevBucket), pPat: at(c.pl.pat, prevBucket),
       cash: at(c.wc.cash, bucket, "stock"), inventory: at(c.wc.inventory, bucket, "stock"), debtors: at(c.wc.debtors, bucket, "stock"),
       cashCredit: at(c.wc.cash_credit_used, bucket, "stock"),
       ca: at(c.wc.current_assets, bucket, "stock"), creditors: at(c.wc.creditors, bucket, "stock"), cl: at(c.wc.current_liabilities, bucket, "stock"),
@@ -134,6 +134,7 @@ export default function OverviewSection({ companies, view, bucket, prevBucket, g
   const gross = sumColumn(scopeRows.map((r) => r.gross));
   const pbitda = sumColumn(scopeRows.map((r) => r.pbitda));
   const pat = sumColumn(scopeRows.map((r) => r.pat));
+  const pbt = sumColumn(scopeRows.map((r) => r.pbt));
   const nwc = sumColumn(scopeRows.map((r) => r.nwc));
   const margin = totalMargin(scopeRows.map((r) => ({ sales: r.sales, pat: r.pat })));
   const band = classifyMargin(margin);
@@ -145,9 +146,10 @@ export default function OverviewSection({ companies, view, bucket, prevBucket, g
   })();
   const marginPp = margin != null && prevMargin != null ? (margin - prevMargin) * 100 : null;
   const pbitdaPct = pctOf(pbitda.value, sales.value);
+  const pbtPct = pctOf(pbt.value, sales.value);
   const grossPct = pctOf(gross.value, sales.value);
 
-  const change = (cur: "sales" | "gross" | "pbitda" | "pat" | "nwc", prev: "pSales" | "pGross" | "pPbitda" | "pPat" | "pNwc") =>
+  const change = (cur: "sales" | "gross" | "pbitda" | "pbt" | "pat" | "nwc", prev: "pSales" | "pGross" | "pPbitda" | "pPbt" | "pPat" | "pNwc") =>
     pairedChange(scopeRows.map((r) => ({ cur: r[cur], prev: r[prev] })));
 
   // The last few periods of each group total, for the sparklines — up to the picked period only.
@@ -167,7 +169,7 @@ export default function OverviewSection({ companies, view, bucket, prevBucket, g
     const nwcLabels = labelsUpTo(labelsFor(scoped.map((c) => nwcSeries(c.wc)), "stock", view), bucket);
     const nwcPts = sumByLabel(nwcLabels, scoped.map((c) => toMap(nwcSeries(c.wc), "stock", view)));
     return {
-      sales: line((c) => c.pl.sales), gross: line((c) => c.pl.gross), pbitda: line((c) => c.pl.pbitda), pat: line((c) => c.pl.pat),
+      sales: line((c) => c.pl.sales), gross: line((c) => c.pl.gross), pbitda: line((c) => c.pl.pbitda), pbt: line((c) => c.pl.pbt ?? []), pat: line((c) => c.pl.pat),
       margin: marginLine,
       nwc: nwcLabels.map((l) => nwcPts.get(l)?.value).filter((v): v is number => v != null).slice(-SPARK_POINTS),
     };
@@ -185,7 +187,7 @@ export default function OverviewSection({ companies, view, bucket, prevBucket, g
         from: parts.map((a) => a.from).sort()[0], to: parts.map((a) => a.to).sort().slice(-1)[0],
       };
     };
-    const accSales = acc((c) => c.pl.sales), accPbitda = acc((c) => c.pl.pbitda), accPat = acc((c) => c.pl.pat);
+    const accSales = acc((c) => c.pl.sales), accPbitda = acc((c) => c.pl.pbitda), accPbt = acc((c) => c.pl.pbt ?? []), accPat = acc((c) => c.pl.pat);
     const accMargin = accSales && accPat ? netPatMargin(accSales.value, accPat.value) : null;
     // Income tax: each line summed over the companies whose sheet has it.
     const tax = INCOME_TAX_COLUMNS.map((col) => ({
@@ -197,7 +199,7 @@ export default function OverviewSection({ companies, view, bucket, prevBucket, g
     }));
     const taxSeries = scoped.flatMap((c) => (c.budget?.tax ?? []).flatMap((li) => li.series));
     return {
-      accSales, accPbitda, accPat, accMargin, accBand: classifyMargin(accMargin),
+      accSales, accPbitda, accPbt, accPat, accMargin, accBand: classifyMargin(accMargin),
       taxOf: (slug: string) => tax.find((t) => t.slug === slug)?.value ?? null,
       hasTax: tax.some((t) => t.value != null),
       taxAsAt: taxSeries.length ? bucketEndDate(taxSeries, view, bucket) : null,
@@ -383,13 +385,13 @@ export default function OverviewSection({ companies, view, bucket, prevBucket, g
           <Figure value={pbitda.value} spark={sparks.pbitda} color={SERIES_COLORS[3]} />
           <Change d={change("pbitda", "pPbitda")} unit="%" vs={prevBucket} />
         </Tile>
-        <Tile accent={SERIES_COLORS[1]} label="PAT">
+        <Tile accent={SERIES_COLORS[1]} label="PAT" chip={patChip(margin, band)}>
           <Figure value={pat.value} spark={sparks.pat} color={SERIES_COLORS[1]} />
           <Change d={change("pat", "pPat")} unit="%" vs={prevBucket} />
           <Divider />
-          <Label chip={band ? <Chip bg={band.bg} fg={band.fg}>{band.label}</Chip> : null}>PAT Margin</Label>
-          <Figure text={margin == null ? "—" : `${(margin * 100).toFixed(1)}%`} spark={sparks.margin} color={SERIES_COLORS[6]} />
-          <Change d={marginPp} unit=" pts" vs={prevBucket} />
+          <Label chip={pbtPct != null ? <Chip bg={`${SERIES_COLORS[2]}22`} fg="#0F6B4A" title="Share of Sales">{pbtPct.toFixed(1)}%</Chip> : null}>PBT</Label>
+          <Figure value={pbt.value} spark={sparks.pbt} color={SERIES_COLORS[2]} />
+          <Change d={change("pbt", "pPbt")} unit="%" vs={prevBucket} />
         </Tile>
         <Tile accent={SERIES_COLORS[2]} label={`Accumulated${kpi.accSales ? ` · ${kpi.accSales.name}` : ""}`}
           sub={kpi.accSales ? `${monthYear(kpi.accSales.from, false)} – ${monthYear(kpi.accSales.to, true)} · as on ${fmtAsAt(kpi.accSales.to)}` : "No monthly figures this year"}>
@@ -399,6 +401,8 @@ export default function OverviewSection({ companies, view, bucket, prevBucket, g
           <Rows rows={[
             { label: "PBITDA", value: kpi.accPbitda?.value ?? null, chip: kpi.accPbitda && kpi.accSales && kpi.accSales.value > 0
               ? <Chip bg={`${SERIES_COLORS[3]}22`} fg="#8A5A00" title="Share of Sales">{((kpi.accPbitda.value / kpi.accSales.value) * 100).toFixed(1)}%</Chip> : null },
+            { label: "PBT", value: kpi.accPbt?.value ?? null, chip: kpi.accPbt && kpi.accSales && kpi.accSales.value > 0
+              ? <Chip bg={`${SERIES_COLORS[2]}22`} fg="#0F6B4A" title="Share of Sales">{((kpi.accPbt.value / kpi.accSales.value) * 100).toFixed(1)}%</Chip> : null },
             { label: "PAT", value: kpi.accPat?.value ?? null, chip: kpi.accMargin != null ? (<>
               <Chip bg={`${SERIES_COLORS[1]}22`} fg="#9A3412" title="PAT margin (share of Sales)">{(kpi.accMargin * 100).toFixed(1)}%</Chip>
               {kpi.accBand && <Chip bg={kpi.accBand.bg} fg={kpi.accBand.fg} title="Classification">{kpi.accBand.label}</Chip>}
@@ -423,6 +427,7 @@ export default function OverviewSection({ companies, view, bucket, prevBucket, g
               <Rows rows={[
                 { label: "Projected Turnover", value: kpi.taxOf("projected_turnover_budget") },
                 { label: "Projected PBT", value: kpi.taxOf("projected_pbt_budget") },
+                { label: "Projected Tax", value: kpi.taxOf("projected_income_tax_budget") },
                 { label: "Advance Tax Payable", value: kpi.taxOf("advance_tax_payable_budget") },
                 { label: "TDS/TCS, Advance Tax Deposited", value: kpi.taxOf("tds_tcs_advance_tax_deposited") },
                 { label: "Pending Tax Liability", value: kpi.taxOf("pending_tax_liability") },

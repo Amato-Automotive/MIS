@@ -27,7 +27,7 @@ import { companyPoints, labelsFor, marginByLabel, toMap } from "./all-companies/
 import KpiCharts from "./KpiCharts";
 import { nwcSeries } from "./nwc";
 import { INCOME_TAX_COLUMNS, isTaxColumn } from "./all-companies/IncomeTaxSection";
-import { Change, Chip, Divider, Figure, Label, Rows, Tile, accumulated, monthYear } from "./highlightTiles";
+import { Change, Chip, Divider, Figure, Label, Rows, Tile, accumulated, monthYear, patChip } from "./highlightTiles";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
 const SPARK_POINTS = 7;
@@ -95,7 +95,7 @@ function Body({ c, view, bucket, prev }: { c: ConsolidatedCompany; view: TrendVi
     const flow = (s: ConsolidatedCompany["pl"]["sales"], b: string | null) => at(s, b, "flow");
     const stock = (k: keyof ConsolidatedCompany["wc"], b: string | null) => at(c.wc?.[k], b, "stock");
     const one = (b: string | null) => ({
-      sales: flow(c.pl.sales, b), gross: flow(c.pl.gross, b), pbitda: flow(c.pl.pbitda, b), pat: flow(c.pl.pat, b),
+      sales: flow(c.pl.sales, b), gross: flow(c.pl.gross, b), pbitda: flow(c.pl.pbitda, b), pbt: flow(c.pl.pbt ?? [], b), pat: flow(c.pl.pat, b),
       cash: stock("cash", b), nwc: at(nwcSeries(c.wc), b, "stock"),
       advDeb: stock("advance_from_debtors", b), otherCa: stock("other_current_assets", b), advVen: stock("advance_to_vendors", b),
       gst: stock("gst_payables", b), salary: stock("salary_wages_payables", b), otherCl: stock("other_current_liabilities", b), cashCredit: stock("cash_credit_used", b),
@@ -114,12 +114,14 @@ function Body({ c, view, bucket, prev }: { c: ConsolidatedCompany; view: TrendVi
   const marginPp = margin != null && prevMargin != null ? (margin - prevMargin) * 100 : null;
   const grossPct = pctOf(cur.gross, cur.sales);
   const pbitdaPct = pctOf(cur.pbitda, cur.sales);
+  const pbtPct = pctOf(cur.pbt, cur.sales);
   const currentRatio = cur.ca != null && cur.cl != null && cur.cl > 0 ? cur.ca / cur.cl : null;
 
   // To date: what the company has sold and earned in the financial year so far, from 1 April to the end of the picked period — in every View.
   const accEnd = bucketEndDate(c.pl.sales, view, bucket);
   const accSales = accumulated(c.pl.sales, accEnd);
   const accPbitda = accumulated(c.pl.pbitda, accEnd);
+  const accPbt = accumulated(c.pl.pbt ?? [], accEnd);
   const accPat = accumulated(c.pl.pat, accEnd);
   const accMargin = accSales && accPat ? netPatMargin(accSales.value, accPat.value) : null;
   const accBand = classifyMargin(accMargin);
@@ -134,7 +136,7 @@ function Body({ c, view, bucket, prev }: { c: ConsolidatedCompany; view: TrendVi
     };
     const sm = toMap(c.pl.sales, "flow", view); const pm = toMap(c.pl.pat, "flow", view);
     return {
-      sales: last(c.pl.sales, "flow"), pbitda: last(c.pl.pbitda, "flow"), pat: last(c.pl.pat, "flow"),
+      sales: last(c.pl.sales, "flow"), pbitda: last(c.pl.pbitda, "flow"), pbt: last(c.pl.pbt ?? [], "flow"), pat: last(c.pl.pat, "flow"),
       cash: last(c.wc.cash, "stock"), nwc: last(nwcSeries(c.wc), "stock"),
       margin: upTo.map((l) => { const m = netPatMargin(sm.get(l) ?? null, pm.get(l) ?? null); return m == null ? null : m * 100; })
         .filter((v): v is number => v != null).slice(-SPARK_POINTS),
@@ -290,13 +292,13 @@ function Body({ c, view, bucket, prev }: { c: ConsolidatedCompany; view: TrendVi
           <Figure value={cur.pbitda} spark={sparks.pbitda} color={SERIES_COLORS[3]} />
           <Change d={changePct(cur.pbitda, old.pbitda)} unit="%" vs={prev} />
         </Tile>
-        <Tile accent={SERIES_COLORS[1]} label="PAT">
+        <Tile accent={SERIES_COLORS[1]} label="PAT" chip={patChip(margin, band)}>
           <Figure value={cur.pat} spark={sparks.pat} color={SERIES_COLORS[1]} />
           <Change d={changePct(cur.pat, old.pat)} unit="%" vs={prev} />
           <Divider />
-          <Label chip={band ? <Chip bg={band.bg} fg={band.fg}>{band.label}</Chip> : null}>PAT Margin</Label>
-          <Figure text={margin == null ? "—" : `${(margin * 100).toFixed(1)}%`} spark={sparks.margin} color={SERIES_COLORS[6]} />
-          <Change d={marginPp} unit=" pts" vs={prev} />
+          <Label chip={pbtPct != null ? <Chip bg={`${SERIES_COLORS[2]}22`} fg="#0F6B4A" title="Share of Sales">{pbtPct.toFixed(1)}%</Chip> : null}>PBT</Label>
+          <Figure value={cur.pbt} spark={sparks.pbt} color={SERIES_COLORS[2]} />
+          <Change d={changePct(cur.pbt, old.pbt)} unit="%" vs={prev} />
         </Tile>
         <Tile accent={SERIES_COLORS[2]} label={`Accumulated${accSales ? ` · ${accSales.name}` : ""}`}
           sub={accSales ? `${monthYear(accSales.from, false)} – ${monthYear(accSales.to, true)} · as on ${fmtAsAt(accSales.to)}` : "No monthly figures this year"}>
@@ -306,6 +308,8 @@ function Body({ c, view, bucket, prev }: { c: ConsolidatedCompany; view: TrendVi
           <Rows rows={[
             { label: "PBITDA", value: accPbitda?.value ?? null, chip: accPbitda && accSales && accSales.value > 0
               ? <Chip bg={`${SERIES_COLORS[3]}22`} fg="#8A5A00" title="Share of Sales">{((accPbitda.value / accSales.value) * 100).toFixed(1)}%</Chip> : null },
+            { label: "PBT", value: accPbt?.value ?? null, chip: accPbt && accSales && accSales.value > 0
+              ? <Chip bg={`${SERIES_COLORS[2]}22`} fg="#0F6B4A" title="Share of Sales">{((accPbt.value / accSales.value) * 100).toFixed(1)}%</Chip> : null },
             // The margin as a plain figure, and its classification as its own label beside it.
             { label: "PAT", value: accPat?.value ?? null, chip: accMargin != null ? (<>
               <Chip bg={`${SERIES_COLORS[1]}22`} fg="#9A3412" title="PAT margin (share of Sales)">{(accMargin * 100).toFixed(1)}%</Chip>
@@ -331,6 +335,7 @@ function Body({ c, view, bucket, prev }: { c: ConsolidatedCompany; view: TrendVi
               <Rows rows={[
                 { label: "Projected Turnover", value: taxOf("projected_turnover_budget") },
                 { label: "Projected PBT", value: taxOf("projected_pbt_budget") },
+                { label: "Projected Tax", value: taxOf("projected_income_tax_budget") },
                 { label: "Advance Tax Payable", value: taxOf("advance_tax_payable_budget") },
                 { label: "TDS/TCS, Advance Tax Deposited", value: taxOf("tds_tcs_advance_tax_deposited") },
                 { label: "Pending Tax Liability", value: taxOf("pending_tax_liability") },

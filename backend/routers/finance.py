@@ -1048,6 +1048,7 @@ _CONSOLIDATED_PL_KEYS = {
     "sales": "profit_loss_a_c/sales_accounts",
     "gross": "profit_loss_a_c/gross_margin",
     "pbitda": "profit_loss_a_c/pbitda",
+    "pbt": "profit_loss_a_c/pbt",
     "pat": "profit_loss_a_c/pat",
 }
 _CONSOLIDATED_BS_KEYS = {

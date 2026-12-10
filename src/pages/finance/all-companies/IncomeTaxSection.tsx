@@ -12,6 +12,7 @@ import { sumTogether } from "./totals";
 export const INCOME_TAX_COLUMNS: { slug: string; label: string; also?: string[] }[] = [
   { slug: "projected_turnover_budget", label: "Projected Turnover (Budget)" },
   { slug: "projected_pbt_budget", label: "Projected PBT (Budget)" },
+  { slug: "projected_income_tax_budget", label: "Projected Income Tax (Budget)" },
   // Renamed in the sheet to "Advance tax Payable (Budget)" (Dec 2026), tab by tab — read either name as the same line.
   { slug: "advance_tax_payable_budget", label: "Advance Tax Payable (Budget)", also: ["advance_tax_budget"] },
   { slug: "tds_tcs_advance_tax_deposited", label: "TDS/TCS, Advance Tax Deposited" },

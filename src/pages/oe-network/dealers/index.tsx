@@ -246,8 +246,16 @@ export default function DealersTab({ headers }: { headers: Record<string, string
         // off it underneath. Six abreast put a percentage between two unit
         // counts and forced every long name to truncate; the rows are the
         // grouping, not just a way to fit them.
+        //
+        // When the period carries a quarter target, Target joins the unit row
+        // and Achieved % the ratio row — the same two tiles the target-only set
+        // shows. They used to be missing here, so a selection that publishes a
+        // total (MSIL, or TATA once filtered to seat covers) showed its target
+        // only as small print under the sale tile, while TATA mats had a tile.
         <div className={`grid grid-cols-2 gap-3 ${
-          fullCoverage ? "md:grid-cols-4" : "md:grid-cols-3"}`}>
+          k.target
+            ? (fullCoverage ? "md:grid-cols-3" : "md:grid-cols-4")
+            : (fullCoverage ? "md:grid-cols-4" : "md:grid-cols-3")}`}>
           <StatCard label={oemTotalLabel} value={nOr(k.oem_total)}
             icon={<CarFront size={18} />} {...KPI.neutral} />
           {/* Not drawn at full coverage: for an OEM whose whole range we carry
@@ -260,8 +268,13 @@ export default function DealersTab({ headers }: { headers: Record<string, string
               icon={<Barcode size={18} />} {...KPI.neutral} />
           )}
           <StatCard label={L.sale} value={n0(k.ys_sale)}
-            sub={k.target ? `target ${n0(k.target)}` : undefined}
+            sub={qtd ? `${periodMonths} only` : undefined}
             icon={<Package size={18} />} {...KPI.ours} />
+          {!!k.target && (
+            <StatCard label="Target" value={n0(k.target)}
+              sub={quarterNames ? `${quarterNames} quarter target, not pro-rated` : "quarter target, not pro-rated"}
+              icon={<Target size={18} />} {...KPI.target} />
+          )}
 
           <StatCard label={L.share} value={pct(k.penetration)}
             sub={k.ysasc == null ? "not supplied"
@@ -275,6 +288,13 @@ export default function DealersTab({ headers }: { headers: Record<string, string
             <StatCard label="Available Part Number %" value={pct(k.addressable_pct)}
               sub={k.ysasc == null ? "not supplied" : `${n0(k.ysasc)} ÷ ${nOr(k.oem_total)}`}
               icon={<Percent size={18} />} {...KPI.neutral} />
+          )}
+          {!!k.target && (
+            <StatCard label="Achieved %" value={pct(tgtPct)}
+              sub={qtd && ss
+                ? `${n0(k.sold)} sold ${mon(ss.month_from)}–${mon(ss.month_to)} (quarter to date) ÷ ${n0(k.target)}`
+                : `${n0(k.sold)} ÷ ${n0(k.target)}`}
+              icon={<Percent size={18} />} {...KPI.conversion} />
           )}
           <StatCard label="Coverage" value={pct(k.coverage)}
             sub={`${n0(k.contacted)} of ${n0(k.dealers)} dealerships`}

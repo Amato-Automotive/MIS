@@ -237,6 +237,7 @@ export const potCoverage = (p: Pot) =>
 
 export function fmtDay(iso: string | null) {
   if (!iso) return "—";
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso;   // typed text such as "Dec First Week" shows as typed
   const d = new Date(iso + "T00:00:00");
   const sameYear = d.getFullYear() === new Date().getFullYear();
   return d.toLocaleDateString("en-IN", { day: "2-digit", month: "short", ...(sameYear ? {} : { year: "numeric" }) });

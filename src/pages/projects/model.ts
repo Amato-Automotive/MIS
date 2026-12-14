@@ -10,7 +10,8 @@
 //   Closure deadline         due in ≤ 30 days —                  any day past
 //
 // A project takes the WORST of its clocks and keeps every reason.
-// No date and not yet started is `unknown`, never green.
+// Dates may be typed as text ("Nov Third Week"); readDay turns those into a day.
+// No date we can read is `unknown`, never green.
 import type { HealthLevel } from "../export/shared";
 
 /** status is free text — no fixed enum. These are just common suggestions for the datalist. */
@@ -45,10 +46,48 @@ export interface Judged extends ProjectRow { health: HealthLevel; reasons: Reaso
 export const THRESHOLDS = { dueSoon: 7, overdueRisk: 1, overdueCritical: 15, closureSoon: 30 };
 const RANK: Record<string, number> = { critical: 0, at_risk: 1, watch: 2, on_track: 3 };
 
-/** Returns day diff only for YYYY-MM-DD strings; returns null for free-text values. */
-const dayDiff = (v: string, today: Date): number | null => {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return null;
-  return Math.round((Date.parse(v + "T00:00:00") - new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime()) / 86400000);
+const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+const MONTH = "(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)";
+const YEAR = "(?:[\\s',’-]*(\\d{4}|(?<=['’-])\\d{2}))?";   // two digits need a mark: "Dec 17" may be a day
+const PART = "(first|1st|second|2nd|third|3rd|fourth|4th|last|mid|end)(?:\\s+week)?";
+const MONTH_FIRST = new RegExp(`^${MONTH}${YEAR}(?:\\s+${PART})?$`);          // Jan'26 · Dec 3rd Week · Nov'26 last week
+const PART_FIRST = new RegExp(`^${PART}(?:\\s+of)?\\s+${MONTH}${YEAR}$`);      // Third week of Nov
+const DAY_FIRST = new RegExp(`^(\\d{1,2})(?:st|nd|rd|th)?[\\s-]+${MONTH}${YEAR}$`); // 17th Dec 2026
+const PART_DAY: Record<string, number> = { first: 7, "1st": 7, second: 14, "2nd": 14, mid: 15, third: 21, "3rd": 21, fourth: 28, "4th": 28 };
+
+/** The last day a typed date allows, or null when it names no date ("TBC").
+ *  "Nov Third Week" is 21 Nov; "Jan'26" and "Nov End" are the month's last day.
+ *  With no year typed, it takes the year that lands nearest `near`: the day the
+ *  row was last saved, so an old "Dec End" does not roll on to next December. */
+export function readDay(v: string | null | undefined, near: Date): Date | null {
+  const s = (v ?? "").trim().toLowerCase().replace(/\s+/g, " ");
+  const real = (y: number, m: number, d: number) => {
+    const out = new Date(y, m, d);
+    return out.getMonth() === m && out.getDate() === d ? out : null;   // rejects 31 Feb
+  };
+  let m = s.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (m) return real(+m[1], +m[2] - 1, +m[3]);
+  m = s.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/);                  // day first, as typed in India
+  if (m) return real(+m[3], +m[2] - 1, +m[1]);
+
+  let mon: string, year: string | undefined, part: string | undefined, dayNo: number | undefined;
+  if ((m = s.match(DAY_FIRST))) { dayNo = +m[1]; mon = m[2]; year = m[3]; }
+  else if ((m = s.match(MONTH_FIRST))) { mon = m[1]; year = m[2]; part = m[3]; }
+  else if ((m = s.match(PART_FIRST))) { part = m[1]; mon = m[2]; year = m[3]; }
+  else return null;
+  const month = MONTHS.indexOf(mon.slice(0, 3));
+  const inYear = (y: number) =>
+    real(y, month, dayNo ?? PART_DAY[part ?? ""] ?? new Date(y, month + 1, 0).getDate());
+  if (year) return inYear(year.length === 2 ? 2000 + +year : +year);
+  const gap = (d: Date) => Math.abs(d.getTime() - near.getTime());
+  return [-1, 0, 1].map((o) => inYear(near.getFullYear() + o)).filter((d): d is Date => d !== null)
+    .sort((a, b) => gap(a) - gap(b))[0] ?? null;
+}
+
+/** Days from today to one of the row's dates; null when it names no date. */
+const dayDiff = (row: ProjectRow, field: "timeline" | "closure", today: Date): number | null => {
+  const d = readDay(row[field], row.updated_at ? new Date(row.updated_at) : today);
+  return d && Math.round((d.getTime() - new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime()) / 86400000);
 };
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
 
@@ -60,20 +99,15 @@ export function judge(row: ProjectRow, today: Date): Judged {
   if (statusLower === "on hold") return { ...row, health: "parked", reasons: [{ text: "On hold — not judged", level: "parked" }], done: false };
 
   const reasons: Reason[] = [];
-  if (row.timeline) {
-    const d = dayDiff(row.timeline, today);
-    if (d !== null) {
-      if (d <= -THRESHOLDS.overdueCritical) reasons.push({ level: "critical", text: `Next step ${plural(-d, "day")} overdue` });
-      else if (d <= -THRESHOLDS.overdueRisk) reasons.push({ level: "at_risk", text: `Next step ${plural(-d, "day")} overdue` });
-      else if (d <= THRESHOLDS.dueSoon) reasons.push({ level: "watch", text: d === 0 ? "Next step due today" : `Next step due in ${plural(d, "day")}` });
-    }
+  const next = dayDiff(row, "timeline", today), close = dayDiff(row, "closure", today);
+  if (next !== null) {
+    if (next <= -THRESHOLDS.overdueCritical) reasons.push({ level: "critical", text: `Next step ${plural(-next, "day")} overdue` });
+    else if (next <= -THRESHOLDS.overdueRisk) reasons.push({ level: "at_risk", text: `Next step ${plural(-next, "day")} overdue` });
+    else if (next <= THRESHOLDS.dueSoon) reasons.push({ level: "watch", text: next === 0 ? "Next step due today" : `Next step due in ${plural(next, "day")}` });
   }
-  if (row.closure) {
-    const d = dayDiff(row.closure, today);
-    if (d !== null) {
-      if (d < 0) reasons.push({ level: "critical", text: `Closure deadline ${plural(-d, "day")} past` });
-      else if (d <= THRESHOLDS.closureSoon) reasons.push({ level: "watch", text: `Closure deadline in ${plural(d, "day")}` });
-    }
+  if (close !== null) {
+    if (close < 0) reasons.push({ level: "critical", text: `Closure deadline ${plural(-close, "day")} past` });
+    else if (close <= THRESHOLDS.closureSoon) reasons.push({ level: "watch", text: `Closure deadline in ${plural(close, "day")}` });
   }
   // A typed "Delayed" is the team's own word; honour it even if the dates look fine.
   if (row.status === "Delayed" && !reasons.some((r) => r.level === "critical" || r.level === "at_risk"))
@@ -83,7 +117,8 @@ export function judge(row: ProjectRow, today: Date): Judged {
     const worst = reasons.reduce((a, b) => (RANK[a.level] <= RANK[b.level] ? a : b)).level;
     return { ...row, health: worst, reasons, done: false };
   }
-  if (!row.timeline && !row.closure) return { ...row, health: "unknown", reasons: [{ text: "No dates set — cannot judge", level: "unknown" }], done: false };
+  if (next === null && close === null) return { ...row, health: "unknown", done: false, reasons: [{ level: "unknown",
+    text: row.timeline || row.closure ? `No clear date yet (${row.timeline ?? row.closure}) — cannot judge` : "No dates set — cannot judge" }] };
   if (row.status === "Not Started" && !row.timeline) return { ...row, health: "unknown", reasons: [{ text: "Not started, no next step date", level: "unknown" }], done: false };
   return { ...row, health: "on_track", reasons: [{ text: "Nothing overdue or due soon", level: "on_track" }], done: false };
 }
@@ -126,12 +161,12 @@ export function portfolio(rows: Judged[]): Portfolio {
 /** Next-step dates bucketed by week: one "Overdue" bucket, then `weeks` weeks ahead.
  *  Completed and on-hold projects are left out — their dates no longer call for action. */
 export function dueByWeek(rows: Judged[], today: Date, weeks = 8) {
-  const start = new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime();
   const buckets = [{ label: "Overdue", count: 0, overdue: true },
     ...Array.from({ length: weeks }, (_, i) => ({ label: i === 0 ? "This week" : `+${i}w`, count: 0, overdue: false }))];
   let later = 0;
   rows.filter((r) => !r.done && r.health !== "parked" && r.timeline).forEach((r) => {
-    const d = Math.round((Date.parse(r.timeline + "T00:00:00") - start) / 86400000);
+    const d = dayDiff(r, "timeline", today);
+    if (d === null) return;   // free text such as "TBC" has no week
     if (d < 0) buckets[0].count++;
     else if (Math.floor(d / 7) < weeks) buckets[1 + Math.floor(d / 7)].count++;
     else later++;

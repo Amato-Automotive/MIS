@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { judge, countBy, judgeAll, type ProjectRow } from "./model";
+import { judge, countBy, judgeAll, readDay, type ProjectRow } from "./model";
+import { fmtDay } from "../export/shared";
 
 const today = new Date(2026, 10, 26); // 26 Nov 2026
 const base: ProjectRow = { client: "M&M", project: "X", activity: null, type: null, status: "In Progress",
@@ -61,7 +62,38 @@ describe("portfolio figures", () => {
     expect(buckets[1].count).toBe(1);                 // 1 Dec = 5 days out = this week
     expect(buckets.reduce((s, b) => s + b.count, 0) + later).toBe(3);
   });
+  it("leaves free-text timelines out of the week buckets", () => {
+    const { buckets, later } = dueByWeek(judgeAll([{ ...base, timeline: "TBC" }, { ...base, timeline: "Awaited from client" }], today), today, 8);
+    expect(buckets.reduce((s, b) => s + b.count, 0) + later).toBe(0);
+  });
   it("writes the worst project first", () => {
     expect(takeaways(rows)[0]).toMatch(/A needs attention first/);
+  });
+});
+
+describe("dates typed as text", () => {
+  const read = (v: string, near = today) => {
+    const d = readDay(v, near);
+    return d && `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  };
+  it.each([
+    ["Nov Third Week", "2026-11-21"], ["Dec 3rd Week", "2026-12-21"], ["Nov'26 last week", "2026-11-30"],
+    ["Nov End", "2026-11-30"], ["Jan First week", "2027-01-07"], ["FEB SECOND WEEK", "2027-02-14"],
+    ["Jan'26", "2026-01-31"], ["Dec'26", "2026-12-31"], ["17-12-2026", "2026-12-17"], ["17th Dec 2026", "2026-12-17"],
+    ["2027-01-01", "2027-01-01"], ["Jan-27", "2027-01-31"], ["Third week of Nov", "2026-11-21"],
+  ])("%s", (typed, day) => { expect(read(typed)).toBe(day); });
+  it.each(["TBC", "", "Supply to be initiated.", "Samples submitted for review.", "Maybe next week", "31 Feb 2026", "Dec 17"])(
+    "%s is no date", (typed) => { expect(read(typed)).toBeNull(); });
+  it("takes the missing year from when the row was saved, so it does not roll on", () => {
+    const row = { ...base, timeline: "Dec End", updated_at: "2026-12-07T12:00:00+00:00" };
+    expect(judge(row, new Date(2027, 8, 1)).health).toBe("critical");
+  });
+  it("TBC is unknown, not green; an overdue typed week is not green", () => {
+    expect(j({ timeline: "TBC", closure: "TBC" }).health).toBe("unknown");
+    expect(j({ timeline: "Nov Third Week" }).health).toBe("at_risk");
+  });
+  it("shows typed text as typed, never Invalid Date", () => {
+    expect(fmtDay("TBC")).toBe("TBC");
+    expect(fmtDay("2026-12-17")).toMatch(/17/);
   });
 });

@@ -312,7 +312,8 @@ function RuleCard() {
           </table>
           <p className="text-[11px] leading-relaxed text-gray-500">
             A project takes the <b>worst</b> of its dates. Marked <b>Delayed</b> by the team means at least amber. <b>On hold</b> is grey, never red.
-            A project with no dates is <b>“can’t tell yet”</b> rather than green, so missing information is visible instead of looking like good news.
+            Typed dates count from their last day: “Nov Third Week” is 21 Nov, “Jan End” is 31 Jan.
+            A project with no dates, or only “TBC”, is <b>“can’t tell yet”</b> rather than green, so missing information is visible instead of looking like good news.
             <b> Completed</b> projects leave the open counts.
           </p>
         </div>)}

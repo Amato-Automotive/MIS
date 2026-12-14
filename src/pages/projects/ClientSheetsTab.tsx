@@ -76,8 +76,8 @@ export default function ClientSheetsTab({ rows, clients, today = new Date(), onA
                   <td className={td + " pr-2"}>
                     {r.id && (
                       <div className="flex items-center gap-0.5 justify-end">
-                        <button onClick={() => onEdit(r)} title="Edit row" className="p-1.5 rounded-lg text-gray-400 hover:text-brand-orange hover:bg-orange-50"><Pencil size={12} /></button>
-                        <button onClick={() => onDelete(r)} title="Delete row" className="p-1.5 rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50"><Trash2 size={12} /></button>
+                        {r.can_edit !== false && <button onClick={() => onEdit(r)} title="Edit row" className="p-1.5 rounded-lg text-gray-400 hover:text-brand-orange hover:bg-orange-50"><Pencil size={12} /></button>}
+                        {r.can_delete !== false && <button onClick={() => onDelete(r)} title="Delete row" className="p-1.5 rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50"><Trash2 size={12} /></button>}
                       </div>)}
                   </td>
                 </tr>))}

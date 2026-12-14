@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { judge, countBy, judgeAll, readDay, type ProjectRow } from "./model";
+import { judge, countBy, judgeAll, readDay, namesIn, namesNotListed, type ProjectRow } from "./model";
 import { fmtDay } from "../export/shared";
 
 const today = new Date(2026, 10, 26); // 26 Nov 2026
@@ -68,6 +68,18 @@ describe("portfolio figures", () => {
   });
   it("writes the worst project first", () => {
     expect(takeaways(rows)[0]).toMatch(/A needs attention first/);
+  });
+});
+
+describe("names in Responsibility", () => {
+  it("splits shared projects", () => {
+    expect(namesIn("Kartik/ Vin Enterprise/ Naresh")).toEqual(["Kartik", "Vin Enterprise", "Naresh"]);
+    expect(namesIn(null)).toEqual([]);
+  });
+  it("lists who still has to be added, most projects first", () => {
+    const rows = ["Lave/Kartik", "kartik/Naresh", "Mr. Aman Singh", null].map((owner) => ({ ...base, owner }));
+    expect(namesNotListed(rows, ["Aman Singh", "lave"])).toEqual(
+      [{ name: "Kartik", projects: 2 }, { name: "Naresh", projects: 1 }]);
   });
 });
 

@@ -28,20 +28,16 @@ interface ItemsResponse {
   sync: { registered: boolean; last_synced_at: string | null; last_sync_status: string | null };
 }
 
-// Managers (superadmin, management, OEM admins) see every client and own the
-// lists, the sheet and the import. Anyone
-// else sees only the clients assigned to the person their login is linked to.
-// The API enforces all of it; hiding controls here is a convenience.
-const MANAGERS = new Set(["superadmin", "management"]);
+// Who sees what comes from the API (`scope`), which enforces it; hiding controls
+// here is a convenience. Managers run everything and appoint company heads, a head
+// runs their own company, a responsible person works on the projects naming them.
 
 const uniq = (v: (string | null)[]) => [...new Set(v.filter((x): x is string => !!x))].sort();
 
 export default function ProjectsModule() {
-  const { token, user } = useAuth();
+  const { token } = useAuth();
   const toast = useToast();
   const headers = useMemo(() => ({ Authorization: `Bearer ${token}` }), [token]);
-  const canManage = MANAGERS.has(user?.role ?? "") || (user?.modules ?? []).includes("projects_admin");
-  const isViewer = !canManage && (user?.modules ?? []).includes("projects_viewer");
 
   const [data, setData] = useState<ItemsResponse | null>(null);
   const [companies, setCompanies] = useState<Company[]>([]);
@@ -52,6 +48,8 @@ export default function ProjectsModule() {
   const [selectedCompany, setSelectedCompany] = useState<string>("");
   const [editing, setEditing] = useState<ProjectDraft | null>(null);
   const [saving, setSaving] = useState(false);
+  const scope = data?.scope;
+  const isManager = !!scope?.manager, canManage = !!scope?.can_manage, isViewer = !!scope?.viewer;
   const refresh = useCallback(() => setRefreshKey((n) => n + 1), []);
 
   useEffect(() => {
@@ -66,9 +64,7 @@ export default function ProjectsModule() {
           return body;
         };
         const [items, clients, owners, users, cos] = await Promise.all([
-          get("items"), get("clients"), get("owners"),
-          canManage ? get("users") : Promise.resolve([]),
-          get("companies"),
+          get("items"), get("clients"), get("owners"), get("users"), get("companies"),
         ]);
         setData({ ...items, clients, owners, users });
         setCompanies(cos);
@@ -81,7 +77,7 @@ export default function ProjectsModule() {
       }
     })();
     return () => ctrl.abort();
-  }, [headers, refreshKey, canManage]);
+  }, [headers, refreshKey]);
 
   const runSync = useCallback(async () => {
     if (syncing) return;
@@ -95,7 +91,7 @@ export default function ProjectsModule() {
         ? `${body.rows_inserted} new project${body.rows_inserted === 1 ? "" : "s"} added · ${body.rows_skipped} already here`
         : `No new rows — all ${body.rows_total} are already here`;
       if (n) toast.warning(`Imported — ${loaded}`,
-        `${n} problem${n === 1 ? "" : "s"} in the sheet${canManage ? " — listed on the Data Source Sheet tab" : ""}`);
+        `${n} problem${n === 1 ? "" : "s"} in the sheet — listed on the Data Source Sheet tab`);
       else toast.success("Import complete", loaded);
     } catch (e) {
       toast.error("Import failed", e instanceof Error ? e.message : String(e));
@@ -103,7 +99,7 @@ export default function ProjectsModule() {
       setSyncing(false);
       refresh();
     }
-  }, [syncing, headers, toast, canManage, refresh]);
+  }, [syncing, headers, toast, refresh]);
 
   const save = useCallback(async (d: ProjectDraft) => {
     setSaving(true);
@@ -162,24 +158,26 @@ export default function ProjectsModule() {
   const suggest = useMemo(() => ({
     clients: clients.map((c) => c.name),
     types: uniq(allRows.map((r) => r.type)),
-    owners: uniq(allRows.map((r) => r.owner)),
+    owners: uniq([...allRows.map((r) => r.owner), ...owners.map((o) => o.name), scope?.person ?? null]),
     statuses: uniq(allRows.map((r) => r.status)),
-  }), [allRows, clients]);
+  }), [allRows, clients, owners, scope]);
+  // A responsible person starts with their own name filled in; the API insists on it.
+  const blank = (client = ""): ProjectDraft =>
+    ({ ...EMPTY_DRAFT, client, owner: canManage ? null : scope?.person ?? null });
   const editRow = (r: ProjectRow) => setEditing({ id: r.id, client: r.client, project: r.project, activity: r.activity,
     type: r.type, status: r.status, timeline: r.timeline, owner: r.owner, remarks: r.remarks, closure: r.closure, final: r.final });
 
   const sync = data?.sync;
-  const scope = data?.scope;
   const notice = error ? (
     <><p className="font-semibold text-gray-600 mb-1">Could not load the projects</p><p>{error}</p></>
-  ) : scope && !scope.all && !scope.viewer && !scope.company_admin && !scope.person ? (
-    <><p className="font-semibold text-gray-600 mb-1">Your login is not linked to a responsible person yet</p>
-      <p>Ask a management user to link you on the <b>Clients &amp; People</b> tab and assign your clients.</p></>
-  ) : scope && !scope.all && !scope.viewer && !scope.company_admin && !scope.clients?.length ? (
-    <><p className="font-semibold text-gray-600 mb-1">No clients assigned to {scope.person} yet</p>
-      <p>Ask a management user to assign your clients on the <b>Clients &amp; People</b> tab.</p></>
+  ) : scope && !scope.all && !canManage && !scope.person ? (
+    <><p className="font-semibold text-gray-600 mb-1">Your login is not set up for the OEM Dashboard yet</p>
+      <p>Ask your company head to add you under <b>Clients &amp; People</b>.</p></>
+  ) : scope && !scope.all && !canManage && !scope.clients?.length ? (
+    <><p className="font-semibold text-gray-600 mb-1">No projects name {scope.person} yet</p>
+      <p>Your projects appear here once <b>{scope.person}</b> is in their Responsibility. Your company head can also tick clients for you to add projects to.</p></>
   ) : data && rows.length === 0 && !isViewer ? (
-    <>No projects yet{!canManage ? null : sync?.registered
+    <>No projects yet{!isManager ? <> — press <b className="text-gray-600">Add Project</b></> : sync?.registered
       ? <> — press <b className="text-gray-600">Import</b> to pull them from the workbook, or <b className="text-gray-600">Add Project</b></>
       : <> — connect the workbook on the Data Source Sheet tab, or <b className="text-gray-600">Add Project</b></>}.</>
   ) : undefined;
@@ -211,12 +209,13 @@ export default function ProjectsModule() {
         ) : undefined}
         extraTabs={isViewer ? [] : [
           { id: "client-sheets", label: "Client Sheets", subtitle: "The format workbook in the portal — one tab per client, every row editable",
-            node: <ClientSheetsTab rows={rows} clients={clients} onAdd={(client) => setEditing({ ...EMPTY_DRAFT, client })}
+            node: <ClientSheetsTab rows={rows} clients={clients} onAdd={(client) => setEditing(blank(client))}
               onEdit={editRow} onDelete={remove} /> },
-          ...(canManage ? [{ id: "masters", label: "Clients & People", subtitle: "Clients, responsible persons, and which clients each person sees",
-            node: <MastersTab headers={headers} clients={clients} owners={owners} users={data?.users ?? []} companies={companies} onChanged={refresh} /> }] : []),
+          ...(canManage ? [{ id: "masters", label: "Clients & People", subtitle: "Company heads, clients, and the people responsible for projects",
+            node: <MastersTab headers={headers} clients={clients} owners={owners} users={data?.users ?? []} companies={companies}
+              rows={allRows} manager={isManager} onChanged={refresh} /> }] : []),
         ]}
-        sheetTab={canManage ? <ProjectsSheetTab headers={headers} onSync={runSync} syncing={syncing} onChanged={refresh} companies={companies} /> : undefined}
+        sheetTab={isManager ? <ProjectsSheetTab headers={headers} onSync={runSync} syncing={syncing} onChanged={refresh} companies={companies} /> : undefined}
         actions={<>
           {sync?.last_synced_at && (
             <span className="text-[10px] text-gray-500 hidden xl:block" title="Most recent import from the workbook">
@@ -226,21 +225,23 @@ export default function ProjectsModule() {
           {scope?.viewer && (
             <span className="text-[10px] text-orange-600 font-semibold hidden lg:block">View only</span>
           )}
-          {scope && !scope.all && scope.person && (
-            <span className="text-[10px] text-gray-500 hidden lg:block" title={`Clients assigned to ${scope.person}`}>
-              Showing <b className="text-gray-700">{scope.clients?.join(", ") || "no clients"}</b>
+          {scope && !scope.all && (
+            <span className="text-[10px] text-gray-500 hidden lg:block">
+              Showing {canManage
+                ? <><b className="text-gray-700">{companies.map((c) => c.name).join(", ")}</b>{scope.person && " and your own projects"}</>
+                : <><b className="text-gray-700">{scope.person}</b>’s projects</>}
             </span>
           )}
           <RefreshButton onClick={refresh} disabled={loading} />
-          {canManage && sync?.registered && (
+          {isManager && sync?.registered && (
             <button onClick={runSync} disabled={syncing} title="Add rows from the workbook that are not here yet — never overwrites portal edits"
               className="flex items-center gap-1.5 text-[11px] font-semibold text-gray-700 px-3 py-1.5 rounded-xl border border-gray-200 bg-white hover:border-orange-300 disabled:opacity-50 transition-all">
               {syncing ? <div className="w-3 h-3 border-2 border-gray-300 border-t-gray-600 rounded-full animate-spin" /> : <Download size={11} />}
               {syncing ? "Importing…" : "Import"}
             </button>
           )}
-          {!isViewer && (scope?.all || !!scope?.clients?.length || scope?.company_admin) && (
-            <button onClick={() => setEditing({ ...EMPTY_DRAFT })}
+          {!isViewer && (scope?.all || !!scope?.clients?.length) && (
+            <button onClick={() => setEditing(blank())}
               className="flex items-center gap-1.5 text-[11px] font-semibold text-white px-3 py-1.5 rounded-xl bg-gradient-to-r from-orange-500 to-orange-600 hover:from-orange-400 hover:to-orange-500 transition-all">
               <Plus size={12} /> Add Project
             </button>
@@ -249,6 +250,8 @@ export default function ProjectsModule() {
       />
       <AnimatePresence>
         {editing && <ProjectForm key={editing.id ?? "new"} initial={editing} suggest={suggest} saving={saving}
+          hint={canManage ? <>A client not in the list? Add it on the <b>Clients &amp; People</b> tab. Separate several people with “/”.</>
+            : <>Keep your own name in Responsibility. Separate several people with “/”.</>}
           onSave={save} onClose={() => setEditing(null)} />}
       </AnimatePresence>
     </>

@@ -6,25 +6,25 @@ The OEM Dashboard (Client Projects module) is organised around three AutoForm gr
 
 ## Who can see what
 
-| Role | Access | Can add / edit / delete | Can import from sheet |
-|---|---|---|---|
-| Superadmin / Management | All companies | Yes | Yes |
-| **Company Admin** (Lave, Ankit, Ayush) | Their company only | Yes — changes reflect on the sheet | Yes — their sheet only |
-| **Viewer** (Reenu Singh, Siddharth Gandhi) | All companies (read-only) | No | No |
-| Responsible Person (rep linked to a login) | Their assigned clients only | Yes | No |
+| Role | Sees | Can do |
+|---|---|---|
+| **Superadmin / Management** | Every company | Everything, including appointing company heads, the sheet and the import |
+| **Company head** (e.g. Lave for RP) | Everything in their company, nothing of the others | Add, edit and delete projects; add clients and responsible persons; create logins for those persons |
+| **Responsible person** | Only the projects that name them in Responsibility, inside their company | Add and edit those projects. Cannot delete. Must keep their own name on a project |
+| **Viewer** (`OEM Dashboard — View Only`) | Every company | Nothing: read-only |
 
-### Company assignments
-| Company | Admin |
-|---|---|
-| RP | Lave |
-| SRN | Ankit |
-| YS | Ayush |
+- A project shared as `Lave/Kartik/Naresh` shows for all three people. Names are separated by `/`, `,` or `&`; capitals and "Mr." do not matter, but the rest must match: "Kartik" does not match "Kartik Sharma".
+- The same name in two companies is two different people.
+- Someone can head one company and be a responsible person in another; they see both.
+- `OEM Dashboard — Admin` with no company gives full access to every company. Do not tick it for a company head: appointing them is enough.
+
+The rules live in `backend/services/oem_access.py`; `backend/tests/test_oem_access.py` covers them.
 
 ---
 
 ## Sheet write-back
 
-When a company admin edits or creates a project in the portal, the matching row in the Google Sheet is updated automatically:
+When someone edits or creates a project in the portal, the matching row in the Google Sheet is updated automatically:
 
 - **Editing an imported row** — the original sheet row is updated in-place.
 - **Creating a new row in the portal** — a new row is appended to the sheet and the portal stores the row number so future edits can find it.
@@ -56,21 +56,18 @@ Share each sheet **Restricted** with the service account — never "anyone with 
 
 ---
 
-## Setting up a new company admin (one-time, done by management)
+## Setting up a company head (management)
 
-1. Create the user account in MIS (or use an existing one).
-2. Assign the `OEM Dashboard — Admin` module to them in the Permissions page.
-3. Run this SQL on the VPS to link them to their company:
+1. Create their login on the **Users** page, if they do not have one. No modules need ticking.
+2. OEM Dashboard → **Clients & People** → **Company Heads** → pick the login under the company → **Make Head**.
 
-```sql
-INSERT INTO project_company_admins (company_id, user_id)
-SELECT c.id, u.id
-FROM project_companies c, users u
-WHERE c.name = 'RP'           -- change to SRN or YS as needed
-  AND u.email = 'lave@autoformindia.com';  -- change to the person's email
-```
+Removing a head takes away their access to that company at once.
 
-Without a row in `project_company_admins`, a user with the Admin module has full access to all companies (backward-compatible with how it worked before Phase 39).
+## Adding a responsible person (company head)
+
+1. OEM Dashboard → **Clients & People** → **Responsible Persons**. Names already used on the company's projects are listed; click one to fill it in, then **Add Person**.
+2. Press the green button next to the person and enter their email. If that email already has an MIS login it is linked; otherwise a new login is made and its password is shown once.
+3. Optional: with the key button, tick extra clients they may add new projects to.
 
 ---
 
@@ -82,7 +79,7 @@ Assign the `OEM Dashboard — View Only` module to their account. No SQL require
 
 ## Registering a company's Google Sheet
 
-1. Log in as a management user or the company's admin.
+1. Log in as a management user.
 2. Open the OEM Dashboard → **Data Source Sheet** tab.
 3. Select the company from the dropdown, paste the Google Sheet URL, and click **Add & Import**.
 
@@ -107,3 +104,5 @@ psql -U mis_user -d mis -f backend/migrate_phase39_projects_companies.sql
 ```
 
 This creates the `project_companies` table (RP, SRN, YS pre-seeded), adds `company_id` columns to clients/items/sheet_sources, and creates the `project_company_admins` junction table. It is idempotent — safe to run twice.
+
+Then apply `migrate_phase40_projects_field_types.sql` (once) and `migrate_phase41_projects_company_people.sql` (safe to run twice), before restarting the backend.

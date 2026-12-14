@@ -21,16 +21,20 @@ export const STATUS_SUGGESTIONS = ["Sample Submitted", "Sample Development", "Fe
 export const FINAL_STATUSES = ["Open", "Converted", "Closed", "On Hold"];
 
 /** One of AutoForm's group companies (RP, SRN, YS). */
-export interface Company { id: string; name: string; sort_order: number; clients: number; projects: number; has_sheet: boolean; source_id: string | null; }
+export interface Company { id: string; name: string; sort_order: number; clients: number; projects: number; has_sheet: boolean; source_id: string | null;
+  /** Logins that run this company. Only managers are told. */
+  heads: { id: string; name: string; email: string }[]; }
 
 /** What the API tells the page about this user's access level. */
 export interface Scope {
-  all: boolean;           // true  = sees all data
-  viewer: boolean;        // true  = read-only (Reenu Singh, Siddharth Gandhi)
-  company_admin: boolean; // true  = admin of specific companies
-  companies: string[];    // company IDs they admin (empty when all=true or viewer)
-  person: string | null;  // name of the linked responsible person, if any
-  clients: string[] | null; // client names for per-person scope
+  all: boolean;           // sees every company (manager or viewer)
+  viewer: boolean;        // read-only
+  manager: boolean;       // runs everything and appoints company heads
+  can_manage: boolean;    // manager or company head: gets the Clients & People tab
+  company_admin: boolean; // heads the companies below
+  companies: string[];    // ids of the companies they head
+  person: string | null;  // the responsible person this login is, if any
+  clients: string[] | null; // clients they can open or add projects for; null = all
 }
 
 export interface ProjectRow {
@@ -38,7 +42,7 @@ export interface ProjectRow {
   status: string | null; timeline: string | null; owner: string | null;
   remarks: string | null; closure: string | null; final: string | null;
   // Set on rows from the API; absent on the preview's sample rows.
-  id?: string; imported?: boolean; sample?: boolean; updated_at?: string | null; updated_by_name?: string | null;
+  id?: string; can_edit?: boolean; can_delete?: boolean; imported?: boolean; sample?: boolean; updated_at?: string | null; updated_by_name?: string | null;
 }
 export interface Reason { text: string; level: HealthLevel }
 export interface Judged extends ProjectRow { health: HealthLevel; reasons: Reason[]; done: boolean }
@@ -199,6 +203,23 @@ export function takeaways(rows: Judged[]): string[] {
 export interface ClientMaster { id: string; name: string; sort_order: number; projects: number; company_id: string | null; company_name: string | null; }
 export interface OwnerMaster {
   id: string; name: string; phone: string | null; email: string | null; projects: number;
+  company_id: string | null;
   user_id: string | null; user_name: string | null; user_email: string | null; client_ids: string[];
 }
+/** The people named in a Responsibility cell ("Lave/Kartik/Naresh"), as typed. */
+export const namesIn = (owner: string | null) =>
+  (owner ?? "").split(/[/,&]/).map((n) => n.trim().replace(/\s+/g, " ")).filter(Boolean);
+const nameKey = (n: string) => n.toLowerCase().replace(/^(mr|mrs|ms|dr)\.?\s+/, "");
+/** Names used on these projects that nobody on the list has, most used first. */
+export function namesNotListed(rows: ProjectRow[], listed: string[]): { name: string; projects: number }[] {
+  const known = new Set(listed.map(nameKey));
+  const out = new Map<string, { name: string; projects: number }>();
+  rows.forEach((r) => new Map(namesIn(r.owner).map((n) => [nameKey(n), n])).forEach((name, key) => {
+    if (known.has(key)) return;
+    const seen = out.get(key) ?? out.set(key, { name, projects: 0 }).get(key)!;
+    seen.projects++;
+  }));
+  return [...out.values()].sort((a, b) => b.projects - a.projects || a.name.localeCompare(b.name));
+}
+
 export interface UserOption { id: string; name: string; email: string; role: string }

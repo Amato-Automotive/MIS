@@ -487,14 +487,14 @@ function RegRow({ r, open, toggle, rowActions }: { r: Judged; open: boolean; tog
                 </p>
                 {rowActions && r.id && (
                   <div className="flex items-center gap-1.5">
-                    <button onClick={(e) => { e.stopPropagation(); rowActions.onEdit(r); }}
+                    {r.can_edit !== false && <button onClick={(e) => { e.stopPropagation(); rowActions.onEdit(r); }}
                       className="flex items-center gap-1 text-[11px] font-semibold text-gray-700 px-2.5 py-1 rounded-lg border border-gray-200 bg-white hover:border-orange-300 hover:text-brand-orange">
                       <Pencil size={11} /> Edit
-                    </button>
-                    <button onClick={(e) => { e.stopPropagation(); rowActions.onDelete(r); }}
+                    </button>}
+                    {r.can_delete !== false && <button onClick={(e) => { e.stopPropagation(); rowActions.onDelete(r); }}
                       className="flex items-center gap-1 text-[11px] font-semibold text-gray-500 px-2.5 py-1 rounded-lg border border-gray-200 bg-white hover:border-red-200 hover:text-red-600">
                       <Trash2 size={11} /> Delete
-                    </button>
+                    </button>}
                   </div>)}
               </div>)}
           </td>

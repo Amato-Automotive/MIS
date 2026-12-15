@@ -89,7 +89,7 @@ export function readDay(v: string | null | undefined, near: Date): Date | null {
 }
 
 /** Days from today to one of the row's dates; null when it names no date. */
-const dayDiff = (row: ProjectRow, field: "timeline" | "closure", today: Date): number | null => {
+export const dayDiff = (row: ProjectRow, field: "timeline" | "closure", today: Date): number | null => {
   const d = readDay(row[field], row.updated_at ? new Date(row.updated_at) : today);
   return d && Math.round((d.getTime() - new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime()) / 86400000);
 };
@@ -223,3 +223,11 @@ export function namesNotListed(rows: ProjectRow[], listed: string[]): { name: st
 }
 
 export interface UserOption { id: string; name: string; email: string; role: string }
+
+/** "318 days overdue", "due today", "in 6 days" — or null when the cell names no date. */
+export function dueLabel(days: number | null): { text: string; late: boolean } | null {
+  if (days === null) return null;
+  if (days < 0) return { text: `${-days} day${days === -1 ? "" : "s"} overdue`, late: true };
+  if (days === 0) return { text: "due today", late: false };
+  return { text: `in ${days} day${days === 1 ? "" : "s"}`, late: false };
+}

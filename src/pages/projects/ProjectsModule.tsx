@@ -191,20 +191,14 @@ export default function ProjectsModule() {
         viewer={isViewer}
         rowActions={isViewer ? undefined : { onEdit: editRow, onDelete: remove }}
         companyFilter={showCompanyFilter ? (
-          <div className="flex items-center gap-2">
-            {companies.map((co) => (
-              <button key={co.id} onClick={() => setSelectedCompany(selectedCompany === co.id ? "" : co.id)}
-                className={`text-[11px] font-semibold px-2.5 py-1 rounded-lg border transition-all ${
-                  selectedCompany === co.id
-                    ? "bg-orange-500 border-orange-500 text-white"
-                    : "bg-white border-gray-200 text-gray-600 hover:border-orange-300"}`}>
+          <div className="flex items-center gap-1 bg-gray-100 rounded-xl p-1" title="Show one company's projects">
+            {[{ id: "", name: "All companies" }, ...companies].map((co) => (
+              <button key={co.id || "all"} onClick={() => setSelectedCompany(co.id)}
+                className={`text-[11px] font-bold px-3 py-1.5 rounded-lg transition-all ${
+                  selectedCompany === co.id ? "bg-white text-brand-orange shadow-sm" : "text-gray-500 hover:text-gray-800"}`}>
                 {co.name}
               </button>
             ))}
-            {selectedCompany && (
-              <button onClick={() => setSelectedCompany("")}
-                className="text-[11px] text-gray-500 hover:text-gray-700 px-1">All</button>
-            )}
           </div>
         ) : undefined}
         extraTabs={isViewer ? [] : [

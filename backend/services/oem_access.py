@@ -115,13 +115,15 @@ class Access:
 def load_access(db: Session, user: User) -> Access:
     company_of = {r[0]: (str(r[1]) if r[1] else None) for r in
                   db.execute(text("SELECT name, company_id FROM project_clients")).all()}
-    if user.role in MANAGER_ROLES:
+    if user.role == "superadmin":
         return Access(manager=True, company_of=company_of)
 
     uid = {"u": str(user.id)}
     companies = frozenset(str(c) for c in db.execute(text(
         "SELECT company_id FROM project_company_admins WHERE user_id = :u"), uid).scalars())
-    if not companies and user_has_module(db, user, ADMIN_MODULE):
+    # A management login sees every company until it is put on one company's
+    # management; from then on it sees that company only, like anyone else there.
+    if not companies and (user.role in MANAGER_ROLES or user_has_module(db, user, ADMIN_MODULE)):
         return Access(manager=True, company_of=company_of)
 
     people = tuple(

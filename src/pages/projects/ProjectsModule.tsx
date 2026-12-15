@@ -172,10 +172,10 @@ export default function ProjectsModule() {
     <><p className="font-semibold text-gray-600 mb-1">Could not load the projects</p><p>{error}</p></>
   ) : scope && !scope.all && !canManage && !scope.person ? (
     <><p className="font-semibold text-gray-600 mb-1">Your login is not set up for the OEM Dashboard yet</p>
-      <p>Ask your company head to add you under <b>Clients &amp; People</b>.</p></>
+      <p>Ask your company’s management to add you under <b>Clients &amp; People</b>.</p></>
   ) : scope && !scope.all && !canManage && !scope.clients?.length ? (
     <><p className="font-semibold text-gray-600 mb-1">No projects name {scope.person} yet</p>
-      <p>Your projects appear here once <b>{scope.person}</b> is in their Responsibility. Your company head can also tick clients for you to add projects to.</p></>
+      <p>Your projects appear here once <b>{scope.person}</b> is in their Responsibility. Your company’s management can also tick clients for you to add projects to.</p></>
   ) : data && rows.length === 0 && !isViewer ? (
     <>No projects yet{!isManager ? <> — press <b className="text-gray-600">Add Project</b></> : sync?.registered
       ? <> — press <b className="text-gray-600">Import</b> to pull them from the workbook, or <b className="text-gray-600">Add Project</b></>
@@ -205,7 +205,7 @@ export default function ProjectsModule() {
           { id: "client-sheets", label: "Client Sheets", subtitle: "The format workbook in the portal — one tab per client, every row editable",
             node: <ClientSheetsTab rows={rows} clients={clients} onAdd={(client) => setEditing(blank(client))}
               onEdit={editRow} onDelete={remove} /> },
-          ...(canManage ? [{ id: "masters", label: "Clients & People", subtitle: "Company heads, clients, and the people responsible for projects",
+          ...(canManage ? [{ id: "masters", label: "Clients & People", subtitle: "Company management, clients, and the people responsible for projects",
             node: <MastersTab headers={headers} clients={clients} owners={owners} users={data?.users ?? []} companies={companies}
               rows={allRows} manager={isManager} onChanged={refresh} /> }] : []),
         ]}

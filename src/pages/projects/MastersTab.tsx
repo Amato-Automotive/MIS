@@ -66,16 +66,17 @@ export default function MastersTab({ headers, clients, owners, users, companies,
   );
 }
 
-// ── Company heads (managers only) ─────────────────────────────────────────────
+// ── Company management (managers only) ─────────────────────────────────────────────
 
 function Heads({ companies, users, send }: { companies: Company[]; users: UserOption[]; send: Send }) {
   const [pick, setPick] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const run = async (fn: () => Promise<boolean>, after?: () => void) => { setBusy(true); if (await fn()) after?.(); setBusy(false); };
-  // Management already sees every company, so it cannot be put in charge of just one.
-  const eligible = users.filter((u) => u.role !== "superadmin" && u.role !== "management");
+  // A super admin always sees every company. A management login can be put on
+  // one company's management; from then on it sees that company only.
+  const eligible = users.filter((u) => u.role !== "superadmin");
   return (
-    <Panel title="Company Heads" sub="A head sees everything in their company, and adds its clients and people. They see nothing of the other companies.">
+    <Panel title="Company Management" sub="The company's management sees everything in that company and manages its team: adds clients and the people responsible for projects. They see nothing of the other companies.">
       <ul className="grid grid-cols-1 lg:grid-cols-3 gap-3">
         {companies.map((co) => (
           <li key={co.id} className="rounded-xl border border-gray-100 p-3">
@@ -86,23 +87,23 @@ function Heads({ companies, users, send }: { companies: Company[]; users: UserOp
                 <li key={h.id} className="flex items-center gap-1.5 text-xs text-gray-700">
                   <UserCircle2 size={12} className="text-orange-500 shrink-0" />
                   <span className="flex-1 min-w-0 truncate" title={h.email}><b>{h.name}</b> <span className="text-[10px] text-gray-500">{h.email}</span></span>
-                  <button disabled={busy} title={`Remove ${h.name} as head of ${co.name}`}
-                    onClick={() => window.confirm(`Remove ${h.name} as head of ${co.name}? They will no longer see this company.`)
+                  <button disabled={busy} title={`Remove ${h.name} from ${co.name} management`}
+                    onClick={() => window.confirm(`Remove ${h.name} from ${co.name} management? They will no longer see this company${h.role === "management" ? " (as a management login they go back to seeing every company)" : ""}.`)
                       && run(() => send(`companies/${co.id}/admins/${h.id}`, "DELETE"))}
                     className={`${icon} hover:text-red-600 hover:bg-red-50`}><X size={12} /></button>
                 </li>))}
-              {!co.heads.length && <li className="text-[11px] text-amber-600">No head yet</li>}
+              {!co.heads.length && <li className="text-[11px] text-amber-600">No management added yet</li>}
             </ul>
             <form className="flex gap-1.5" onSubmit={(e) => { e.preventDefault(); if (pick[co.id]) run(() => send(`companies/${co.id}/admins`, "POST", { user_id: pick[co.id] }), () => setPick({ ...pick, [co.id]: "" })); }}>
-              <select aria-label={`Head of ${co.name}`} value={pick[co.id] ?? ""} onChange={(e) => setPick({ ...pick, [co.id]: e.target.value })} className={`${inp} flex-1 min-w-0`}>
+              <select aria-label={`Management of ${co.name}`} value={pick[co.id] ?? ""} onChange={(e) => setPick({ ...pick, [co.id]: e.target.value })} className={`${inp} flex-1 min-w-0`}>
                 <option value="">Choose a login…</option>
-                {eligible.filter((u) => !co.heads.some((h) => h.id === u.id)).map((u) => <option key={u.id} value={u.id}>{u.name} ({u.email})</option>)}
+                {eligible.filter((u) => !co.heads.some((h) => h.id === u.id)).map((u) => <option key={u.id} value={u.id}>{u.name}{u.role === "management" ? " · Management" : ""} ({u.email})</option>)}
               </select>
-              <button type="submit" disabled={busy || !pick[co.id]} className={addBtn}>Make Head</button>
+              <button type="submit" disabled={busy || !pick[co.id]} className={addBtn}>Add</button>
             </form>
           </li>))}
       </ul>
-      <p className="mt-3 text-[11px] text-gray-500">Not in the list? Create their login on the <b>Users</b> page first.</p>
+      <p className="mt-3 text-[11px] text-gray-500">A management login added here sees only this company on the OEM Dashboard. Someone not in the list? Create their login on the <b>Users</b> page first.</p>
     </Panel>
   );
 }

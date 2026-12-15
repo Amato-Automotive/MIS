@@ -247,6 +247,23 @@ def test_losing_the_head_role_never_widens_access(w):
 
 
 @needs_db
+def test_management_login_put_on_one_company_sees_only_that_company(w):
+    md = w.user("Md", role="management", modules=("projects",))
+    assert len(w.sees(md)) == 4                                # management on no company: everything
+    api.add_company_admin(w.co["RP"], api.CompanyAdminIn(user_id=str(md.id)), w.db, w.boss)
+    assert w.sees(md) == {"Z115", "W610", "HE1"}
+    assert [c["name"] for c in api.list_companies(w.db, md)] == ["RP"]
+    refused(403, api.add_company_admin, w.co["SRN"], api.CompanyAdminIn(user_id=str(md.id)), w.db, md)
+    api.remove_company_admin(w.co["RP"], str(md.id), w.db, w.boss)
+    assert len(w.sees(md)) == 4                                # back to what the role gives
+
+
+@needs_db
+def test_a_super_admin_cannot_be_put_on_one_company(w):
+    refused(400, api.add_company_admin, w.co["RP"], api.CompanyAdminIn(user_id=str(w.boss.id)), w.db, w.boss)
+
+
+@needs_db
 def test_viewer_reads_everything_and_changes_nothing(w):
     viewer = w.user("Reenu", modules=("projects_viewer",))
     assert len(w.sees(viewer)) == 4

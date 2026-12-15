@@ -35,7 +35,7 @@ from routers.auth import get_current_user
 from routers.oe_network import _db_message
 from services.google_sheets import extract_sheet_id
 from routers.auth import get_password_hash
-from services.oem_access import (ADMIN_MODULE, MANAGER_ROLES, MODULE_KEY, VIEWER_MODULE, Access, Person,
+from services.oem_access import (ADMIN_MODULE, MODULE_KEY, VIEWER_MODULE, Access, Person,
                                  load_access, name_key, names_in, rename_in)
 from services.permissions import user_has_module
 from services.projects_sync import STATUSES, parse_projects
@@ -75,7 +75,7 @@ def _require_lead(db: Session, user: User) -> Access:
     """A manager or a company head."""
     a = _access(db, user)
     if not a.can_manage:
-        raise HTTPException(status_code=403, detail="Only management or a company head can do this")
+        raise HTTPException(status_code=403, detail="Only management can do this")
     return a
 
 
@@ -140,11 +140,11 @@ def list_companies(db: Session = Depends(get_db), current_user: User = Depends(g
     heads: dict = {}
     if a.manager:
         for h in db.execute(text("""
-            SELECT pca.company_id, u.id, u.name, u.email FROM project_company_admins pca
+            SELECT pca.company_id, u.id, u.name, u.email, u.role FROM project_company_admins pca
             JOIN users u ON u.id = pca.user_id ORDER BY LOWER(u.name)
         """)).mappings():
             heads.setdefault(str(h["company_id"]), []).append(
-                {"id": str(h["id"]), "name": h["name"], "email": h["email"]})
+                {"id": str(h["id"]), "name": h["name"], "email": h["email"], "role": h["role"]})
     return [{**dict(r), "id": str(r["id"]), "has_sheet": r["source_id"] is not None,
              "source_id": str(r["source_id"]) if r["source_id"] else None,
              "heads": heads.get(str(r["id"]), [])} for r in rows]
@@ -229,8 +229,8 @@ def add_company_admin(company_id: str, body: CompanyAdminIn, db: Session = Depen
     head = db.get(User, uuid.UUID(uid))
     if not head:
         raise HTTPException(404, "User not found")
-    if head.role in MANAGER_ROLES:
-        raise HTTPException(400, f"{head.name} is {head.role} and already sees every company")
+    if head.role == "superadmin":
+        raise HTTPException(400, f"{head.name} is a super admin and always sees every company")
     _drop_admin_module(db, uid)
     _grant_module(db, head, current_user)
     db.execute(text("INSERT INTO project_company_admins (company_id, user_id) VALUES (:c, :u) ON CONFLICT DO NOTHING"),
@@ -664,7 +664,7 @@ def delete_item(item_id: str, db: Session = Depends(get_db), current_user: User 
     does not bring it back."""
     a = _require_writer(db, current_user)
     if not a.runs(_get_live(db, item_id)["client"]):
-        raise HTTPException(status_code=403, detail="Only your company head can delete a project")
+        raise HTTPException(status_code=403, detail="Only your company's management can delete a project")
     db.execute(text("UPDATE project_items SET deleted_at = NOW(), updated_by = :uid, updated_at = NOW() "
                     "WHERE id = :id"), {"id": item_id, "uid": str(current_user.id)})
     db.commit()

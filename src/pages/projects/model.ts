@@ -23,15 +23,15 @@ export const FINAL_STATUSES = ["Open", "Converted", "Closed", "On Hold"];
 /** One of AutoForm's group companies (RP, SRN, YS). */
 export interface Company { id: string; name: string; sort_order: number; clients: number; projects: number; has_sheet: boolean; source_id: string | null;
   /** Logins that run this company. Only managers are told. */
-  heads: { id: string; name: string; email: string }[]; }
+  heads: { id: string; name: string; email: string; role?: string }[]; }
 
 /** What the API tells the page about this user's access level. */
 export interface Scope {
   all: boolean;           // sees every company (manager or viewer)
   viewer: boolean;        // read-only
-  manager: boolean;       // runs everything and appoints company heads
+  manager: boolean;       // runs everything and sets each company's management
   can_manage: boolean;    // manager or company head: gets the Clients & People tab
-  company_admin: boolean; // heads the companies below
+  company_admin: boolean; // on the management of the companies below
   companies: string[];    // ids of the companies they head
   person: string | null;  // the responsible person this login is, if any
   clients: string[] | null; // clients they can open or add projects for; null = all

@@ -8,15 +8,16 @@ The OEM Dashboard (Client Projects module) is organised around three AutoForm gr
 
 | Role | Sees | Can do |
 |---|---|---|
-| **Superadmin / Management** | Every company | Everything, including appointing company heads, the sheet and the import |
-| **Company head** (e.g. Lave for RP) | Everything in their company, nothing of the others | Add, edit and delete projects; add clients and responsible persons; create logins for those persons |
+| **Superadmin**, and **Management** not added to any company | Every company | Everything, including setting each company's management, the sheet and the import |
+| **Company management** (e.g. Lave for RP; can be a Management login) | Everything in their company, nothing of the others | Add, edit and delete projects; add clients and responsible persons; create logins for those persons |
 | **Responsible person** | Only the projects that name them in Responsibility, inside their company | Add and edit those projects. Cannot delete. Must keep their own name on a project |
 | **Viewer** (`OEM Dashboard — View Only`) | Every company | Nothing: read-only |
 
 - A project shared as `Lave/Kartik/Naresh` shows for all three people. Names are separated by `/`, `,` or `&`; capitals and "Mr." do not matter, but the rest must match: "Kartik" does not match "Kartik Sharma".
 - The same name in two companies is two different people.
-- Someone can head one company and be a responsible person in another; they see both.
-- `OEM Dashboard — Admin` with no company gives full access to every company. Do not tick it for a company head: appointing them is enough.
+- Someone can be on one company's management and a responsible person in another; they see both.
+- A Management login added to a company's management sees only that company. Removed again, it goes back to seeing every company.
+- `OEM Dashboard — Admin` with no company gives full access to every company. Do not tick it for company management: adding them is enough.
 
 The rules live in `backend/services/oem_access.py`; `backend/tests/test_oem_access.py` covers them.
 
@@ -56,14 +57,14 @@ Share each sheet **Restricted** with the service account — never "anyone with 
 
 ---
 
-## Setting up a company head (management)
+## Setting up a company's management
 
 1. Create their login on the **Users** page, if they do not have one. No modules need ticking.
-2. OEM Dashboard → **Clients & People** → **Company Heads** → pick the login under the company → **Make Head**.
+2. OEM Dashboard → **Clients & People** → **Company Management** → pick the login under the company → **Add**. Management logins are in the list too.
 
-Removing a head takes away their access to that company at once.
+Removing someone takes away their access to that company at once.
 
-## Adding a responsible person (company head)
+## Adding a responsible person (company management)
 
 1. OEM Dashboard → **Clients & People** → **Responsible Persons**. Names already used on the company's projects are listed; click one to fill it in, then **Add Person**.
 2. Press the green button next to the person and enter their email. If that email already has an MIS login it is linked; otherwise a new login is made and its password is shown once.

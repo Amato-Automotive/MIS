@@ -6,7 +6,7 @@
 // Access: a person with a login sees and edits the projects that name them in
 // Responsibility. Ticked clients are the ones they may add new projects to.
 import { useMemo, useState } from "react";
-import { Plus, Pencil, Trash2, Check, X, ArrowUp, ArrowDown, Phone, Mail, KeyRound, UserCircle2, UserPlus, Copy } from "lucide-react";
+import { Plus, Pencil, Trash2, Check, X, ArrowUp, ArrowDown, Phone, Mail, KeyRound, UserCircle2, UserPlus, Copy, Search } from "lucide-react";
 import { useToast } from "@/components/ui/Toast";
 import { API_URL, Panel } from "../export/shared";
 import { namesNotListed, type ClientMaster, type Company, type OwnerMaster, type ProjectRow, type UserOption } from "./model";
@@ -95,16 +95,52 @@ function Heads({ companies, users, send }: { companies: Company[]; users: UserOp
               {!co.heads.length && <li className="text-[11px] text-amber-600">No management added yet</li>}
             </ul>
             <form className="flex gap-1.5" onSubmit={(e) => { e.preventDefault(); if (pick[co.id]) run(() => send(`companies/${co.id}/admins`, "POST", { user_id: pick[co.id] }), () => setPick({ ...pick, [co.id]: "" })); }}>
-              <select aria-label={`Management of ${co.name}`} value={pick[co.id] ?? ""} onChange={(e) => setPick({ ...pick, [co.id]: e.target.value })} className={`${inp} flex-1 min-w-0`}>
-                <option value="">Choose a login…</option>
-                {eligible.filter((u) => !co.heads.some((h) => h.id === u.id)).map((u) => <option key={u.id} value={u.id}>{u.name}{u.role === "management" ? " · Management" : ""} ({u.email})</option>)}
-              </select>
+              <LoginSearch label={`Management of ${co.name}`} value={pick[co.id] ?? ""} onChange={(id) => setPick({ ...pick, [co.id]: id })}
+                options={eligible.filter((u) => !co.heads.some((h) => h.id === u.id))} />
               <button type="submit" disabled={busy || !pick[co.id]} className={addBtn}>Add</button>
             </form>
           </li>))}
       </ul>
       <p className="mt-3 text-[11px] text-gray-500">A management login added here sees only this company on the OEM Dashboard. Someone not in the list? Create their login on the <b>Users</b> page first.</p>
     </Panel>
+  );
+}
+
+/** Type a name or email, pick from the matches. `value` is the chosen login's id. */
+function LoginSearch({ label, value, onChange, options }: {
+  label: string; value: string; onChange: (id: string) => void; options: UserOption[] }) {
+  const [q, setQ] = useState("");
+  const [open, setOpen] = useState(false);
+  const chosen = options.find((u) => u.id === value);
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  const hits = options.filter((u) => words.every((w) => `${u.name} ${u.email} ${u.role}`.toLowerCase().includes(w)));
+  const choose = (u: UserOption) => { onChange(u.id); setQ(""); setOpen(false); };
+  return (
+    <div className="relative flex-1 min-w-0">
+      <Search size={12} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" />
+      <input aria-label={label} value={chosen && !open ? chosen.name : q} placeholder="Search name or email…"
+        onFocus={() => { setOpen(true); setQ(""); }} onBlur={() => setTimeout(() => setOpen(false), 150)}
+        onChange={(e) => { setQ(e.target.value); setOpen(true); if (value) onChange(""); }}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && open && hits.length) { e.preventDefault(); choose(hits[0]); }
+          if (e.key === "Escape") setOpen(false);
+        }}
+        className={`${inp} w-full pl-7 ${chosen && !open ? "font-semibold" : ""}`} />
+      {open && (
+        <ul className="absolute z-20 left-0 right-0 mt-1 max-h-56 overflow-y-auto bg-white border border-gray-200 rounded-lg shadow-lg py-1">
+          {hits.slice(0, 30).map((u) => (
+            <li key={u.id}>
+              <button type="button" onMouseDown={(e) => { e.preventDefault(); choose(u); }}
+                className="w-full text-left px-2.5 py-1.5 hover:bg-orange-50 flex flex-col">
+                <span className="text-xs font-semibold text-gray-800">{u.name}
+                  {u.role === "management" && <span className="ml-1.5 text-[9px] font-bold uppercase tracking-wider text-orange-600 bg-orange-50 rounded px-1 py-0.5">Management</span>}</span>
+                <span className="text-[10px] text-gray-500">{u.email}</span>
+              </button>
+            </li>))}
+          {!hits.length && <li className="px-2.5 py-2 text-[11px] text-gray-500">No login matches “{q}”</li>}
+          {hits.length > 30 && <li className="px-2.5 py-1.5 text-[10px] text-gray-500">{hits.length - 30} more — keep typing</li>}
+        </ul>)}
+    </div>
   );
 }
 
@@ -285,13 +321,13 @@ function Owners({ owners, clients, users, companies, rows, send, createLogin }: 
                 </p>
                 {access?.id === o.id && (
                   <div className="mt-2 p-3 rounded-xl bg-gray-50 border border-gray-100 flex flex-col gap-2.5">
-                    <label className="flex items-center gap-2 text-[11px] font-semibold text-gray-600">
+                    <div className="flex items-center gap-2 text-[11px] font-semibold text-gray-600">
                       MIS login
-                      <select value={access.user_id} onChange={(e) => setAccess({ ...access, user_id: e.target.value })} className={`${inp} flex-1`}>
-                        <option value="">— Not linked —</option>
-                        {users.map((u) => <option key={u.id} value={u.id}>{u.name} ({u.email})</option>)}
-                      </select>
-                    </label>
+                      <LoginSearch label="MIS login" value={access.user_id} options={users}
+                        onChange={(id) => setAccess({ ...access, user_id: id })} />
+                      {access.user_id && <button type="button" onClick={() => setAccess({ ...access, user_id: "" })}
+                        className="text-[10px] font-semibold text-gray-500 hover:text-red-600 whitespace-nowrap">Unlink</button>}
+                    </div>
                     <div>
                       <p className="text-[11px] font-semibold text-gray-600 mb-1.5">Extra clients they may add projects to <span className="font-normal text-gray-500">(clients they already have projects with are always allowed)</span></p>
                       <div className="flex flex-wrap gap-1.5">

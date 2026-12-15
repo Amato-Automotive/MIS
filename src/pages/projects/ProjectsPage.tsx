@@ -36,7 +36,7 @@ const ICONS: Record<string, React.ReactNode> = {
 };
 const SUBTITLES: Record<string, string> = {
   overview: "What needs attention, who owns it, and what is coming up — start here.",
-  clients: "Every client side by side: how much work is open, how much is done, and how much is at risk.",
+  clients: "Every client in one list: how much work is open, how much is done, how much is at risk, and what is most urgent. Click a client to see its projects.",
   projects: "Every project, worst first. Click a row to see why it has its colour, its dates and remarks.",
   sheet: "Connect the client projects workbook and import new rows from it.",
 };
@@ -214,7 +214,7 @@ export default function ProjectsPage({ rows, today = new Date(), sample = false,
           No projects match this selection — <button onClick={() => setF(NONE)} className="font-semibold text-brand-orange underline underline-offset-2">clear the filters</button>.
         </div>
       ) : tab === "overview" ? <Overview rows={shown} today={today} drill={drill} />
-        : tab === "clients" ? <Clients rows={shown} drill={drill} />
+        : tab === "clients" ? <Clients rows={shown} today={today} drill={drill} />
         : <Register rows={shown} today={today} rowActions={viewer ? undefined : rowActions} />}
       </>)}
     </div>
@@ -485,63 +485,127 @@ function modelCounts(rows: Judged[]) {
   return [...m.entries()].sort((a, b) => b[1] - a[1]);
 }
 
-function Clients({ rows, drill }: { rows: Judged[]; drill: (p: Partial<F>) => void }) {
+type ClientSort = "risk" | "open" | "name";
+
+function Clients({ rows, today, drill }: { rows: Judged[]; today: Date; drill: (p: Partial<F>) => void }) {
+  const [sort, setSort] = useState<ClientSort>("risk");
+  const [openKey, setOpenKey] = useState<string | null>(null);
+  const risk = (g: ReturnType<typeof groupBy>[number]) => g.counts.critical * 100 + g.counts.at_risk * 10 + g.counts.watch;
   const groups = groupBy(rows, (r) => r.client).sort((a, b) =>
-    (b.counts.critical + b.counts.at_risk) - (a.counts.critical + a.counts.at_risk) || b.open - a.open);
+    sort === "name" ? a.key.localeCompare(b.key)
+      : sort === "open" ? b.open - a.open || risk(b) - risk(a)
+      : risk(b) - risk(a) || b.open - a.open);
+  const open = rows.filter((r) => !r.done);
+  const c = countBy(open);
+  const needing = groups.filter((g) => g.counts.critical + g.counts.at_risk > 0).length;
+  const col = "lg:grid-cols-[minmax(200px,1.3fr)_minmax(220px,2fr)_110px_150px_150px_24px]";
+
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex items-start gap-2 rounded-xl bg-white border border-orange-100 px-4 py-3 text-xs leading-relaxed text-gray-600">
-        <Info size={14} className="text-gray-400 shrink-0 mt-0.5" />
-        <span>One card per client, <b>riskiest first</b>. The coloured bar splits its <b>open</b> projects by health; the ring shows how much of its work is already <b>completed</b>. Click a card to list its projects.</span>
+      <div className="flex items-center justify-between gap-3 flex-wrap">
+        <p className="text-sm text-gray-600">
+          <b className="text-gray-900">{plural(groups.length, "client")}</b> with <b className="text-gray-900">{open.length}</b> open projects.
+          {needing > 0
+            ? <> <b className="text-red-600">{plural(needing, "client")}</b> {needing === 1 ? "has" : "have"} projects that need action ({c.critical + c.at_risk} in all).</>
+            : <> None has a project that needs action.</>}
+        </p>
+        <div className="flex items-center gap-2">
+          <span className="text-[11px] font-semibold text-gray-500">Sort by</span>
+          <div className="flex items-center gap-1 bg-gray-100 rounded-xl p-1">
+            {([["risk", "Most at risk"], ["open", "Most open"], ["name", "A–Z"]] as [ClientSort, string][]).map(([k, l]) => (
+              <button key={k} onClick={() => setSort(k)}
+                className={`text-[11px] font-bold px-3 py-1.5 rounded-lg transition-all ${sort === k ? "bg-white text-brand-orange shadow-sm" : "text-gray-500 hover:text-gray-800"}`}>{l}</button>))}
+          </div>
+        </div>
       </div>
-      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-        {groups.map((g) => {
-          const worst: HealthLevel = HEALTH_ORDER.find((lv) => g.counts[lv] && lv !== "on_track") ?? "on_track";
-          const pct = g.rows.length ? Math.round((g.done / g.rows.length) * 100) : 0;
-          const action = g.counts.critical + g.counts.at_risk;
-          const models = modelCounts(g.rows);
-          return (
-            <button key={g.key} onClick={() => drill({ client: g.key })}
-              className={`text-left ${card} hover:shadow-md hover:-translate-y-0.5 transition overflow-hidden flex flex-col`}>
-              <div className="h-1" style={{ background: g.open ? HEALTH[worst].swatch : HEALTH.on_track.swatch }} />
-              <div className="p-5 flex flex-col flex-1">
-                <div className="flex items-start justify-between gap-3">
+
+      <div className={`${card} overflow-hidden`}>
+        <div className={`hidden lg:grid ${col} gap-4 px-5 py-3 bg-gray-50/70 border-b border-gray-100 text-[10px] font-bold uppercase tracking-wider text-gray-500`}>
+          <span>Client</span><span>Health of open projects</span><span>Need action</span><span>Completed</span><span>Most urgent date</span><span />
+        </div>
+        <ul className="divide-y divide-gray-100">
+          {groups.map((g) => {
+            const worst: HealthLevel = HEALTH_ORDER.find((lv) => g.counts[lv] && lv !== "on_track") ?? "on_track";
+            const pct = g.rows.length ? Math.round((g.done / g.rows.length) * 100) : 0;
+            const action = g.counts.critical + g.counts.at_risk;
+            const models = modelCounts(g.rows);
+            const next = g.rows.filter((r) => !r.done && r.health !== "parked")
+              .map((r) => ({ r, d: dayDiff(r, "timeline", today) ?? dayDiff(r, "closure", today) }))
+              .filter((x) => x.d !== null).sort((a, b) => a.d! - b.d!)[0];
+            const due = next ? dueLabel(next.d) : null;
+            const isOpen = openKey === g.key;
+            return (
+              <li key={g.key}>
+                <button onClick={() => setOpenKey(isOpen ? null : g.key)}
+                  className={`w-full text-left grid grid-cols-1 ${col} gap-x-4 gap-y-2 items-center px-5 py-4 relative transition-colors ${isOpen ? "bg-orange-50/40" : "hover:bg-orange-50/25"}`}>
+                  <span className="absolute left-0 top-0 bottom-0 w-1" style={{ background: g.open ? HEALTH[worst].swatch : HEALTH.on_track.swatch }} />
                   <div className="min-w-0">
-                    <h3 className="text-base font-black text-gray-900 truncate">{g.key}</h3>
-                    <div className="mt-1">{g.open ? <HealthPill level={worst} /> : <span className="text-[10px] font-semibold text-green-700">All projects completed</span>}</div>
+                    <p className="text-sm font-black text-gray-900 truncate">{g.key}</p>
+                    <p className="text-[11px] text-gray-500 truncate" title={models.map(([m, n]) => `${m} ×${n}`).join(", ")}>
+                      {plural(g.rows.length, "project")} · {models.slice(0, 3).map(([m, n]) => n > 1 ? `${m} ×${n}` : m).join(", ")}{models.length > 3 ? ` +${models.length - 3}` : ""}
+                    </p>
                   </div>
-                  <Ring pct={pct} />
-                </div>
-                <div className="mt-4"><HealthBar counts={g.counts} total={g.open} height="h-2.5" /></div>
-                <div className="grid grid-cols-3 gap-2 mt-4 text-center rounded-xl bg-gray-50/70 py-2.5">
-                  <div><p className="text-lg font-black text-gray-800 leading-none">{g.open}</p><p className="text-[10px] uppercase tracking-wider text-gray-400 mt-1">Open</p></div>
-                  <div><p className="text-lg font-black text-gray-800 leading-none">{g.done}</p><p className="text-[10px] uppercase tracking-wider text-gray-400 mt-1">Done</p></div>
-                  <div><p className={`text-lg font-black leading-none ${action ? "text-red-600" : "text-gray-800"}`}>{action}</p><p className="text-[10px] uppercase tracking-wider text-gray-400 mt-1">Need action</p></div>
-                </div>
-                <div className="flex flex-wrap gap-1 mt-4">
-                  {models.slice(0, 5).map(([m, n]) => (
-                    <span key={m} className="text-[10px] font-semibold text-gray-600 bg-white border border-gray-200 rounded-md px-1.5 py-0.5">
-                      {m}{n > 1 && <span className="text-gray-400"> ×{n}</span>}</span>))}
-                  {models.length > 5 && <span className="text-[10px] text-gray-400 px-1 py-0.5">+{models.length - 5} more</span>}
-                </div>
-              </div>
-            </button>);
-        })}
+                  <div className="min-w-0">
+                    {g.open ? <>
+                      <HealthBar counts={g.counts} total={g.open} height="h-2.5" />
+                      <p className="mt-1.5 flex flex-wrap gap-x-3 gap-y-0.5">
+                        {HEALTH_ORDER.filter((lv) => g.counts[lv]).map((lv) => (
+                          <span key={lv} className={`text-[10px] font-semibold ${HEALTH[lv].text}`}>{g.counts[lv]} {HEALTH[lv].label}</span>))}
+                      </p>
+                    </> : <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-green-700"><CheckCircle2 size={12} /> Every project completed</span>}
+                  </div>
+                  <div>
+                    {action
+                      ? <p className="text-sm"><b className="text-lg font-black text-red-600">{action}</b> <span className="text-[11px] text-gray-500">of {g.open}</span></p>
+                      : <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-green-700"><CheckCircle2 size={12} /> None</span>}
+                  </div>
+                  <div>
+                    <p className="text-[11px] text-gray-600"><b className="text-gray-900">{g.done}</b> of {g.rows.length} · {pct}%</p>
+                    <span className="block h-1.5 mt-1 rounded-full bg-gray-100 overflow-hidden">
+                      <span className="block h-full rounded-full" style={{ width: `${pct}%`, background: HEALTH.on_track.swatch }} /></span>
+                  </div>
+                  <div className="min-w-0">
+                    {next && due ? <>
+                      <p className={`text-[11px] font-bold ${due.late ? "text-red-600" : next.d! <= THRESHOLDS.dueSoon ? "text-yellow-700" : "text-gray-700"}`}>{due.text}</p>
+                      <p className="text-[10px] text-gray-500 truncate" title={`${next.r.project} · ${next.r.activity ?? ""}`}>{next.r.project}{next.r.activity ? ` · ${next.r.activity}` : ""}</p>
+                    </> : <span className="text-[11px] text-gray-500">{g.open ? "No dates yet" : "—"}</span>}
+                  </div>
+                  <ChevronDown size={16} className={`hidden lg:block text-gray-400 transition-transform ${isOpen ? "rotate-180" : ""}`} />
+                </button>
+                {isOpen && <ClientProjects rows={g.rows} today={today} onAll={() => drill({ client: g.key })} />}
+              </li>);
+          })}
+        </ul>
       </div>
+      <p className="flex items-start gap-1.5 text-[11px] leading-relaxed text-gray-500">
+        <Info size={12} className="mt-0.5 shrink-0 text-gray-400" />
+        <span><b className="text-gray-600">How to read this: </b>one row per client. The coloured bar splits its open projects by health; “Most urgent date” is the next step or deadline closest to now (or furthest overdue). Click a client to see its projects.</span>
+      </p>
     </div>
   );
 }
 
-function Ring({ pct }: { pct: number }) {
-  const r = 18, c = 2 * Math.PI * r;
+/** A client's projects under its row: open ones worst first, completed last. */
+function ClientProjects({ rows, today, onAll }: { rows: Judged[]; today: Date; onAll: () => void }) {
+  const sorted = [...rows].sort((a, b) => Number(a.done) - Number(b.done) || worstFirst(a, b));
   return (
-    <div className="relative w-12 h-12 shrink-0" title={`${pct}% of this client's projects are completed`}>
-      <svg viewBox="0 0 44 44" className="w-12 h-12 -rotate-90">
-        <circle cx="22" cy="22" r={r} fill="none" stroke="#f3f4f6" strokeWidth="5" />
-        <circle cx="22" cy="22" r={r} fill="none" stroke={HEALTH.on_track.swatch} strokeWidth="5" strokeLinecap="round"
-          strokeDasharray={`${(pct / 100) * c} ${c}`} />
-      </svg>
-      <span className="absolute inset-0 flex items-center justify-center text-[10px] font-black text-gray-700">{pct}%</span>
+    <div className="bg-gray-50/60 border-t border-gray-100 px-5 py-3">
+      <table className="w-full text-xs">
+        <thead><tr className="text-left text-[10px] font-bold uppercase tracking-wider text-gray-500">
+          <th className="py-1.5 pr-3">Health</th><th className="pr-3">Project</th><th className="pr-3">Current status</th>
+          <th className="pr-3">Next step</th><th className="pr-3">Responsible</th></tr></thead>
+        <tbody>{sorted.map((r, i) => (
+          <tr key={r.id ?? i} className="border-t border-gray-100 align-top">
+            <td className="py-2 pr-3"><StatusPill r={r} /></td>
+            <td className="py-2 pr-3 min-w-[160px]"><b className="text-gray-900">{r.project}</b>{r.activity && <span className="text-gray-500"> · {r.activity}</span>}</td>
+            <td className="py-2 pr-3 text-gray-600 max-w-[320px]"><p className="line-clamp-2" title={r.status ?? ""}>{r.status ?? "—"}</p></td>
+            <td className="py-2 pr-3"><Due r={r} field="timeline" today={today} /></td>
+            <td className="py-2 pr-3"><People owner={r.owner} /></td>
+          </tr>))}</tbody>
+      </table>
+      <button onClick={onAll} className="mt-2 text-xs font-semibold text-brand-orange hover:underline inline-flex items-center gap-1">
+        Open these in All Projects, with edit and full details <ArrowRight size={12} />
+      </button>
     </div>
   );
 }
